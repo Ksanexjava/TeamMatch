@@ -254,6 +254,36 @@ async def delete_profile(user_id: str | int) -> None:
         await session.commit()
 
 
+async def delete_test_profiles(dry_run: bool = False) -> dict:
+    """Удалить все тестовые анкеты (is_test) со всем, что к ним относится, одной транзакцией.
+
+    Чистит те же таблицы, что delete_profile(). Вместе с анкетами уходят и лайки живых
+    людей тестовым анкетам, и мэтчи с ними. dry_run=True — только посчитать.
+    Возвращает {"profiles": анкет, "swipes": свайпов, "people": живых людей, чьи лайки уйдут}.
+    """
+    async with Session() as session:
+        ids = list(await session.scalars(select(Profile.user_id).where(Profile.is_test.is_(True))))
+        if not ids:
+            return {"profiles": 0, "swipes": 0, "people": 0}
+        touches = or_(Swipe.from_id.in_(ids), Swipe.to_id.in_(ids))
+        swipes = await session.scalar(select(func.count()).select_from(Swipe).where(touches))
+        people = await session.scalar(
+            select(func.count(func.distinct(Swipe.from_id))).where(Swipe.to_id.in_(ids), Swipe.from_id.not_in(ids))
+        )
+        stats = {"profiles": len(ids), "swipes": swipes or 0, "people": people or 0}
+        if dry_run:
+            return stats
+        await session.execute(delete(Swipe).where(touches))
+        await session.execute(delete(UserSettings).where(UserSettings.user_id.in_(ids)))
+        await session.execute(delete(Account).where(Account.profile_id.in_(ids)))
+        await session.execute(delete(LinkCode).where(LinkCode.profile_id.in_(ids)))
+        await session.execute(delete(Consent).where(Consent.profile_id.in_(ids)))
+        await session.execute(delete(ProfileEvent).where(ProfileEvent.profile_id.in_(ids)))
+        await session.execute(delete(Profile).where(Profile.user_id.in_(ids)))
+        await session.commit()
+        return stats
+
+
 async def list_active_profiles() -> list[dict]:
     """Все видимые анкеты — вход для core.recommendations.build_feed().
 
