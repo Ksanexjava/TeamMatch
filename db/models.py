@@ -136,6 +136,16 @@ class Consent(Base):
     accepted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+def event_cover_url(cover: str | None) -> str:
+    """Адрес обложки для мини-приложения по значению поля cover."""
+    cover = cover or ""
+    if cover.startswith("web:"):
+        return f"/media/{cover[4:]}"
+    if cover.startswith("static:"):
+        return f"/static/events/{cover[7:]}"
+    return ""
+
+
 class Event(Base):
     """Мероприятие: хакатон, кейс-чемпионат, олимпиада.
 
@@ -156,7 +166,8 @@ class Event(Base):
     starts_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     deadline_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     about: Mapped[str] = mapped_column(Text, default="")
-    cover: Mapped[str] = mapped_column(String(300), default="")      # web:<файл> в MEDIA_DIR
+    # web:<файл> – загружена в MEDIA_DIR; static:<файл> – лежит в репозитории, webapp/static/events
+    cover: Mapped[str] = mapped_column(String(300), default="")
     is_published: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -172,7 +183,7 @@ class Event(Base):
             "starts_on": self.starts_on.isoformat() if self.starts_on else None,
             "deadline_on": self.deadline_on.isoformat() if self.deadline_on else None,
             "about": self.about,
-            "cover_url": f"/media/{self.cover[4:]}" if (self.cover or "").startswith("web:") else "",
+            "cover_url": event_cover_url(self.cover),
             "seekers": seekers,
         }
 
