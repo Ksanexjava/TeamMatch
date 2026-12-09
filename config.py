@@ -67,7 +67,9 @@ settings = Settings(
     database_url=os.environ.get("DATABASE_URL") or "sqlite+aiosqlite:///./local.db",
     redis_url=os.environ.get("REDIS_URL", ""),
     log_level=os.environ.get("LOG_LEVEL", "INFO"),
-    seed_test_profiles=os.environ.get("SEED_TEST_PROFILES", "1") == "1",
+    # Тестовые анкеты (data/test_profiles.json) — только для локальной проверки.
+    # На боевом сервере их нет: включаются явно, SEED_TEST_PROFILES=1.
+    seed_test_profiles=os.environ.get("SEED_TEST_PROFILES", "0") == "1",
     # Мини-приложение и Telegram
     telegram_bot_token=os.environ.get("TELEGRAM_BOT_TOKEN", ""),
     # Свой ретранслятор Bot API. Пусто — ходим в api.telegram.org напрямую.
