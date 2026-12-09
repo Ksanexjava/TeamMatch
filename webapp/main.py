@@ -17,19 +17,20 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from bot import keyboards as kb
 from bot import media as bot_media
 from bot import texts
 from config import LAW_152_URL, settings
+from core import cities
 from core.interactions import incoming_likes, is_match, matches_for
 from core.recommendations import build_feed, explain
 from db import repo
 from db.session import init_db
 from messengers import ids, notify
-from webapp import profiles
+from webapp import fetch, profiles
 from webapp.auth import AuthError, WebAppUser, dev_user, validate
 
 log = logging.getLogger("webapp")
@@ -41,7 +42,7 @@ FEED_PAGE = 10
 
 _background: set[asyncio.Task] = set()
 
-LIKED_NUDGE_TG = "Кто-то оценил твою анкету 👀 Загляни в ленту — вдруг взаимно!"
+LIKED_NUDGE_TG = "Кто-то оценил твою анкету 👀 Загляни в ленту – вдруг взаимно!"
 
 
 @contextlib.asynccontextmanager
@@ -60,7 +61,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Тиммейт — мини-приложение", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="Тиммейт – мини-приложение", lifespan=lifespan, docs_url=None, redoc_url=None)
 
 
 @app.exception_handler(AuthError)
@@ -86,6 +87,17 @@ async def current_user(
     return replace(user, profile_id=await repo.resolve_id(user.user_id))
 
 
+def messenger_contact(user: WebAppUser) -> str:
+    """@username аккаунта, с которого открыли приложение, — контакт для мэтчей без ручного ввода.
+
+    Только для «главного» аккаунта анкеты: если к анкете из Telegram подключили MAX,
+    ник из MAX не должен молча заменить контакт, который человек оставил в Telegram.
+    """
+    if not user.username or user.user_id != user.profile_id:
+        return ""
+    return "@" + user.username
+
+
 async def my_profile_or_404(user: WebAppUser) -> dict:
     profile = await repo.get_profile(user.profile_id)
     if profile is None:
@@ -98,11 +110,17 @@ async def my_profile_or_404(user: WebAppUser) -> dict:
 @app.get("/api/me")
 async def me(user: WebAppUser = Depends(current_user)):
     profile = await repo.get_profile(user.profile_id)
+    contact = messenger_contact(user)
+    if profile and contact and profile["username"] != contact and (profile["username"] or "@").startswith("@"):
+        # Человек сменил ник в мессенджере — обновим контакт. Телефон или e-mail, введённые
+        # руками в чат-боте, не трогаем: их меняют только сохранением анкеты.
+        profile = await repo.save_profile(user.profile_id, {"username": contact})
     data = {
         "user": {
             "platform": user.platform,
-            "first_name": user.first_name,
+            "first_name": user.first_name if user.platform in ("tg", "max") else "",
             "username": user.username,
+            "contact": contact,
             "start_param": user.start_param,
         },
         "profile": None,
@@ -118,8 +136,11 @@ async def me(user: WebAppUser = Depends(current_user)):
             "consent_version": settings.consent_version,
         },
         "linked": [],
+        "consent_outdated": False,
     }
     if profile:
+        # Документы обновились (новые данные в анкете) — попросим подтвердить согласие ещё раз.
+        data["consent_outdated"] = not await repo.consent_is_current(user.profile_id)
         data["profile"] = {**profiles.card(profile, contact=True), "is_active": profile["is_active"]}
         data["linked"] = sorted(await repo.profile_platforms(user.profile_id))
         likes = await repo.get_likes_involving(user.profile_id)
@@ -131,12 +152,20 @@ async def me(user: WebAppUser = Depends(current_user)):
     return data
 
 
+@app.post("/api/consent")
+async def accept_consent(user: WebAppUser = Depends(current_user)):
+    """Согласие на новую редакцию документов — запись в журнал согласий."""
+    await my_profile_or_404(user)
+    await repo.record_consent(user.user_id)
+    return {"ok": True}
+
+
 @app.put("/api/profile")
 async def save_profile(payload: dict, user: WebAppUser = Depends(current_user)):
     existing = await repo.get_profile(user.profile_id)
     if existing is None and payload.get("consent") is not True:
         raise HTTPException(400, "Нужно согласие на обработку данных")
-    clean, errors = profiles.validate_profile(payload)
+    clean, errors = profiles.validate_profile(payload, contact=messenger_contact(user) or None)
     if errors:
         return JSONResponse(status_code=422, content={"detail": "Проверь анкету", "errors": errors})
     if existing is None and payload.get("force_new") is not True:
@@ -155,37 +184,72 @@ async def save_profile(payload: dict, user: WebAppUser = Depends(current_user)):
     return {**profiles.card(saved, contact=True), "is_active": saved["is_active"]}
 
 
-def _delete_photo_file(profile: dict | None) -> None:
-    photo = (profile or {}).get("photo") or ""
-    if photo.startswith("web:"):
+def _delete_media(value: str | None) -> None:
+    """Удалить файл, на который ссылается поле вида web:<файл>."""
+    if (value or "").startswith("web:"):
         with contextlib.suppress(OSError):
-            (MEDIA_DIR / Path(photo[4:]).name).unlink()
+            (MEDIA_DIR / Path(value[4:]).name).unlink()
 
 
-def _image_ext(head: bytes) -> str | None:
-    if head.startswith(b"\xff\xd8\xff"):
-        return "jpg"
-    if head.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "png"
-    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
-        return "webp"
-    return None
+def _delete_photo_file(profile: dict | None) -> None:
+    _delete_media((profile or {}).get("photo"))
+
+
+def _save_media(data: bytes, ext: str) -> str:
+    name = f"{uuid.uuid4().hex}.{ext}"
+    (MEDIA_DIR / name).write_bytes(data)
+    return f"web:{name}"
+
+
+async def _read_image(file: UploadFile) -> tuple[bytes, str]:
+    data = await file.read(MAX_PHOTO_BYTES + 1)
+    if len(data) > MAX_PHOTO_BYTES:
+        raise HTTPException(413, "Фото больше 5 МБ")
+    ext = fetch.image_ext(data[:16])
+    if ext is None:
+        raise HTTPException(415, "Нужна картинка JPG, PNG или WEBP")
+    return data, ext
 
 
 @app.post("/api/profile/photo")
 async def upload_photo(file: UploadFile = File(...), user: WebAppUser = Depends(current_user)):
     profile = await my_profile_or_404(user)
-    data = await file.read(MAX_PHOTO_BYTES + 1)
-    if len(data) > MAX_PHOTO_BYTES:
-        raise HTTPException(413, "Фото больше 5 МБ")
-    ext = _image_ext(data[:16])
-    if ext is None:
-        raise HTTPException(415, "Нужна картинка JPG, PNG или WEBP")
-    name = f"{uuid.uuid4().hex}.{ext}"
-    (MEDIA_DIR / name).write_bytes(data)
+    data, ext = await _read_image(file)
+    photo = _save_media(data, ext)
     _delete_photo_file(profile)
-    saved = await repo.save_profile(user.profile_id, {"photo": f"web:{name}"})
+    saved = await repo.save_profile(user.profile_id, {"photo": photo})
     return {"photo_url": profiles.photo_url(saved)}
+
+
+PLATFORM_LABEL = {"tg": "Telegram", "max": "MAX"}
+
+
+@app.get("/api/messenger-photo")
+async def messenger_photo(user: WebAppUser = Depends(current_user)):
+    """Фото профиля из мессенджера — картинкой. Клиент показывает его в предпросмотре
+    и загружает обычным POST /api/profile/photo, когда анкета сохранена."""
+    found = None
+    try:
+        chat_id = ids.telegram_chat_id(user.user_id)
+        if user.platform == "tg" and chat_id:
+            found = await fetch.telegram_avatar(chat_id)
+        if found is None and user.photo_url.startswith("https://"):
+            found = await fetch.download_image(user.photo_url)
+    except (fetch.FetchError, RuntimeError) as exc:
+        log.info("Фото из мессенджера не получили: %s", exc)
+        found = None
+    if found is None:
+        where = PLATFORM_LABEL.get(user.platform, "мессенджера")
+        raise HTTPException(404, f"Не нашли фото в профиле {where} – возможно, оно скрыто настройками приватности. Загрузи своё")
+    data, ext = found
+    return Response(content=data, media_type="image/jpeg" if ext == "jpg" else f"image/{ext}",
+                    headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/cities")
+async def city_list():
+    """Справочник городов для выпадающего списка в анкете (≈1100 названий, крупные — первыми)."""
+    return JSONResponse({"items": cities.all_cities()}, headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.delete("/api/profile/photo")
@@ -298,7 +362,7 @@ async def _notify_partner(me_profile: dict, partner: dict, matched: bool, messag
         )
     else:
         await notify.send_to_profile(
-            partner["user_id"], "Кто-то оценил твою анкету 👀 Загляни в «Искать сокомандников» — вдруг взаимно!",
+            partner["user_id"], "Кто-то оценил твою анкету 👀 Загляни в «Искать сокомандников» – вдруг взаимно!",
             max_attachments=kb.liked_nudge_kb(), tg_text=LIKED_NUDGE_TG,
         )
 
@@ -459,9 +523,48 @@ async def admin_update_event(event_id: int, payload: dict):
 
 @app.delete("/api/admin/events/{event_id}", dependencies=[Depends(admin_guard)])
 async def admin_delete_event(event_id: int):
-    if not await repo.delete_event(event_id):
+    ev = await repo.get_event_any(event_id)
+    if not ev or not await repo.delete_event(event_id):
         raise HTTPException(404, "Мероприятие не найдено")
+    _delete_media(ev.get("cover"))
     return {"ok": True}
+
+
+async def _set_cover(event_id: int, cover: str) -> dict:
+    result = await repo.set_event_cover(event_id, cover)
+    if result is None:
+        _delete_media(cover)
+        raise HTTPException(404, "Мероприятие не найдено")
+    event, old = result
+    if old != cover:
+        _delete_media(old)
+    return event
+
+
+@app.post("/api/admin/events/{event_id}/cover", dependencies=[Depends(admin_guard)])
+async def admin_upload_cover(event_id: int, file: UploadFile = File(...)):
+    data, ext = await _read_image(file)
+    return await _set_cover(event_id, _save_media(data, ext))
+
+
+@app.post("/api/admin/events/{event_id}/cover/from-site", dependencies=[Depends(admin_guard)])
+async def admin_cover_from_site(event_id: int):
+    """Обложка с сайта мероприятия: картинка-превью страницы (og:image)."""
+    ev = await repo.get_event_any(event_id)
+    if not ev:
+        raise HTTPException(404, "Мероприятие не найдено")
+    if not ev.get("url"):
+        raise HTTPException(422, "Сначала укажите ссылку на сайт мероприятия")
+    try:
+        data, ext = await fetch.download_image(await fetch.preview_image_url(ev["url"]))
+    except fetch.FetchError as exc:
+        raise HTTPException(422, str(exc))
+    return await _set_cover(event_id, _save_media(data, ext))
+
+
+@app.delete("/api/admin/events/{event_id}/cover", dependencies=[Depends(admin_guard)])
+async def admin_delete_cover(event_id: int):
+    return await _set_cover(event_id, "")
 
 
 LEGAL_DIR = STATIC_DIR / "legal"

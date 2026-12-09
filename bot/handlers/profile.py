@@ -10,6 +10,7 @@ from bot import keyboards as kb
 from bot import media
 from bot import texts
 from bot.states import ProfileForm
+from core import cities
 from core.interests import LOOKING_FOR_OPTIONS, normalize_interests
 from core.moderation import has_ads, is_clean, is_valid_contact, normalize_github
 from db import repo
@@ -56,6 +57,13 @@ async def _take_text(event: MessageCreated, field: str) -> str | None:
             await event.message.answer(texts.BAD_CONTACT)
             return None
         return value
+    if field == "city":
+        city = cities.canonical(value)
+        if city is None:
+            options = cities.suggest(value)
+            await event.message.answer(texts.UNKNOWN_CITY_HINT.format(options=", ".join(options)) if options else texts.UNKNOWN_CITY)
+            return None
+        return city
     if has_ads(value):
         await event.message.answer(texts.NO_LINKS)
         return None
@@ -270,7 +278,7 @@ async def step_save(event: MessageCallback, context: BaseContext) -> None:
         if duplicate:
             await event.answer()
             await event.message.answer(
-                text=texts.DUPLICATE_FOUND.format(contact=duplicate.get("username") or "—"),
+                text=texts.DUPLICATE_FOUND.format(contact=duplicate.get("username") or "–"),
                 attachments=kb.duplicate_kb(),
             )
             return
@@ -374,6 +382,12 @@ async def _ask_github(answer, context: BaseContext) -> None:
 
 async def _ask_contact(answer, context: BaseContext) -> None:
     data = await context.get_data()
+    if data.get("max_username") and not data.get("edit_user_id"):
+        # Новая анкета: контакт – ник аккаунта MAX, с которого человек пишет, спрашивать не нужно.
+        # Правка поля «Контакт» по-прежнему спрашивает – можно указать другой.
+        await context.update_data(username="@" + data["max_username"])
+        await _show_confirm(answer, context)
+        return
     await context.set_state(ProfileForm.contact)
     await answer(text=texts.ASK_CONTACT, attachments=kb.contact_kb(data.get("max_username")))
 

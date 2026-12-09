@@ -139,7 +139,7 @@ def events_kb(events: list[dict], current: int | None) -> InlineKeyboardMarkup:
             row.append(_url("🔗 Сайт", ev["url"]))
         rows.append(row)
     if current:
-        rows.append([_btn("✖️ Снять цель — искать среди всех", EVENT_CLEAR)])
+        rows.append([_btn("✖️ Снять цель – искать среди всех", EVENT_CLEAR)])
     rows.append([_btn("🔍 Открыть ленту", MENU_FEED)])
     rows.append([_btn("← В меню", MENU_BACK)])
     return _kb(*rows)
@@ -150,7 +150,7 @@ def event_set_kb() -> InlineKeyboardMarkup:
 
 
 def event_empty_kb() -> InlineKeyboardMarkup:
-    return _kb([_btn("✖️ Снять цель — искать среди всех", EVENT_CLEAR)],
+    return _kb([_btn("✖️ Снять цель – искать среди всех", EVENT_CLEAR)],
                [_btn("📅 Другие мероприятия", MENU_EVENTS)], [_btn("← В меню", MENU_BACK)])
 
 
@@ -231,7 +231,7 @@ def confirm_kb() -> InlineKeyboardMarkup:
 
 
 def duplicate_kb() -> InlineKeyboardMarkup:
-    return _kb([_btn("🔗 Ввести код из MAX", LINK_START)], [_btn("Это не я — сохранить анкету", FORM_SAVE_FORCE)])
+    return _kb([_btn("🔗 Ввести код из MAX", LINK_START)], [_btn("Это не я – сохранить анкету", FORM_SAVE_FORCE)])
 
 
 def link_cancel_kb() -> InlineKeyboardMarkup:

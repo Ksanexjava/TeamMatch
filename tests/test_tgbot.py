@@ -120,7 +120,8 @@ async def fill_form(c: Chatter, contact: str) -> None:
     await c.say("python, аналитика, питон")
     await c.press("form:skip")                  # о себе
     await c.press("form:skip")                  # GitHub
-    await c.say(contact)
+    if not c.user.username:                     # с ником контакт бот берёт сам, без ника – спрашивает
+        await c.say(contact)
     assert "Проверь анкету" in c.last_text()
     await c.press("form:save")
 
@@ -142,6 +143,7 @@ def test_full_scenario_in_telegram():
         profile = await repo.get_profile("tg:9001")
         assert profile["degree"] == "магистратура" and profile["course"] == 1
         assert profile["role"] == "финансы" and profile["interests"] == ["python", "аналитика"]
+        assert profile["username"] == "@lesha_tg"   # контакт – ник из Telegram, не спрашивали
 
         # Лента и лайк тестовой анкеты → мэтч с контактом
         await c.press("menu:feed")

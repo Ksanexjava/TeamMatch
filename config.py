@@ -86,7 +86,7 @@ settings = Settings(
     telegram_bot_username=os.environ.get("TELEGRAM_BOT_USERNAME", "").lstrip("@"),
     max_bot_username=os.environ.get("MAX_BOT_USERNAME", "").lstrip("@"),
     # Редакция согласия на обработку ПД. Меняется вместе с текстом webapp/static/legal/consent.html.
-    consent_version=os.environ.get("CONSENT_VERSION", "2026-11-17"),
+    consent_version=os.environ.get("CONSENT_VERSION", "2026-12-09"),
     support_email=os.environ.get("SUPPORT_EMAIL", "m.mikhailov2@g.nsu.ru"),
     # Пусто — редактор мероприятий выключен целиком. Так он не окажется
     # открытым по недосмотру: включается только явно заданным токеном.

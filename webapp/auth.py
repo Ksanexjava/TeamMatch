@@ -38,6 +38,7 @@ class WebAppUser:
     username: str
     start_param: str
     profile_id: str = ""  # id анкеты; заполняет webapp.main.current_user (аккаунт может быть привязан)
+    photo_url: str = ""   # фото профиля в мессенджере — из подписанной initData, ему можно верить
 
 
 def _token_for(platform: str) -> str:
@@ -90,7 +91,7 @@ def validate(platform: str, init_data: str, now: float | None = None) -> WebAppU
         auth_date //= 1000
     current = now if now is not None else time.time()
     if settings.init_data_ttl and current - auth_date > settings.init_data_ttl:
-        raise AuthError("initData устарела — открой приложение заново")
+        raise AuthError("initData устарела – открой приложение заново")
 
     try:
         user = json.loads(fields.get("user") or "{}")
@@ -107,6 +108,7 @@ def validate(platform: str, init_data: str, now: float | None = None) -> WebAppU
         last_name=user.get("last_name") or "",
         username=user.get("username") or "",
         start_param=fields.get("start_param") or "",
+        photo_url=str(user.get("photo_url") or ""),
     )
 
 
@@ -115,15 +117,18 @@ def dev_user(raw: str) -> WebAppUser:
 
     «dev <имя>»       — тестовый пользователь вне мессенджеров;
     «dev tg:<число>»  — как будто открыли из Telegram;
-    «dev max:<число>» — как будто открыли из MAX (нужно, чтобы проверить привязку аккаунтов).
+    «dev max:<число>» — как будто открыли из MAX (нужно, чтобы проверить привязку аккаунтов);
+    «dev tg:<число>:<ник>» — с этим @username; «dev tg:<число>:» — без @username;
+    «dev anon…»       — пользователь без @username: контакт придётся вписать руками.
     """
-    platform, _, num = (raw or "").partition(":")
+    platform, _, rest = (raw or "").partition(":")
+    num, has_nick, nick = rest.partition(":")
     if platform in PLATFORMS and num.isdigit():
         user_id = ids.from_telegram(num) if platform == "tg" else ids.from_max(num)
         return WebAppUser(user_id=user_id, platform=platform, first_name=f"{platform}{num}",
-                          last_name="", username=f"{platform}{num}", start_param="")
+                          last_name="", username=nick if has_nick else f"{platform}{num}", start_param="")
     name = "".join(ch for ch in (raw or "local") if ch.isalnum())[:20] or "local"
     return WebAppUser(
         user_id=f"dev-{name}", platform="dev", first_name=name.capitalize(),
-        last_name="", username=name, start_param="",
+        last_name="", username="" if name.lower().startswith("anon") else name, start_param="",
     )

@@ -14,7 +14,7 @@ def show_feed(profiles, me_id, limit=8):
           f"({me['role']}, ищет: {me['looking_for']}, {me['city']}) ===\n")
     for item in build_feed(me, profiles)[:limit]:
         p = item["profile"]
-        print(f"  [{item['score']:>2} очк.] {p['name']}, {p['university']}, {p['course']} курс — {p['role']}")
+        print(f"  [{item['score']:>2} очк.] {p['name']}, {p['university']}, {p['course']} курс – {p['role']}")
         print(f"           {explain(item['details'])}")
 
 def demo_match(profiles):

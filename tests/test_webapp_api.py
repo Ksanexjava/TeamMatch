@@ -48,8 +48,8 @@ def test_full_flow(client):
     # Без согласия анкету не создаём
     assert client.put("/api/profile", json=PROFILE, headers=headers()).status_code == 400
 
-    # Проверки как в боте: ссылки, мат, неверный GitHub, роль не из списка
-    bad = {**PROFILE, "consent": True, "about": "заходи на site.ru", "github": "gitlab.com/x/y/z", "role": "босс"}
+    # Проверки как в боте: ссылки, мат, неверный GitHub; своя роль — не короче двух букв
+    bad = {**PROFILE, "consent": True, "about": "заходи на site.ru", "github": "gitlab.com/x/y/z", "role": "б"}
     r = client.put("/api/profile", json=bad, headers=headers())
     assert r.status_code == 422
     assert {"about", "github", "role"} <= set(r.json()["errors"])
