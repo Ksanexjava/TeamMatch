@@ -192,6 +192,35 @@ def test_event_cover_upload_site_and_delete(client, admin, monkeypatch):
     assert client.delete(f"/api/admin/events/{ev['id']}", headers=admin).json() == {"ok": True}
 
 
+def test_missing_covers_are_filled_from_sites(client, admin, monkeypatch):
+    with_site = client.post("/api/admin/events", json={"title": "Со ссылкой", "url": "https://a.example.org"}, headers=admin).json()
+    broken = client.post("/api/admin/events", json={"title": "Сайт без картинки", "url": "https://b.example.org"}, headers=admin).json()
+    no_site = client.post("/api/admin/events", json={"title": "Без ссылки"}, headers=admin).json()
+    asked = []
+
+    async def fake_preview(url):
+        asked.append(url)
+        if "b.example" in url:
+            raise fetch.FetchError("На странице нет картинки-превью")
+        return "https://cdn.example.org/og.png"
+
+    async def fake_download(url, check_public=True):
+        return PNG, "png"
+
+    monkeypatch.setattr(fetch, "preview_image_url", fake_preview)
+    monkeypatch.setattr(fetch, "download_image", fake_download)
+    assert asyncio.run(main.fill_missing_covers()) >= 1  # в общей базе могут быть мероприятия других тестов
+    covers = {e["id"]: e["cover_url"] for e in client.get("/api/admin/events", headers=admin).json()["items"]}
+    assert covers[with_site["id"]].startswith("/media/")
+    assert covers[broken["id"]] == "" and covers[no_site["id"]] == ""
+    # Второй проход не трогает тех, у кого обложка уже есть.
+    asked.clear()
+    asyncio.run(main.fill_missing_covers())
+    assert "https://a.example.org" not in asked
+    for ev in (with_site, broken, no_site):
+        client.delete(f"/api/admin/events/{ev['id']}", headers=admin)
+
+
 def test_cover_from_site_needs_url(client, admin):
     ev = client.post("/api/admin/events", json={"title": "Без сайта"}, headers=admin).json()
     r = client.post(f"/api/admin/events/{ev['id']}/cover/from-site", headers=admin)

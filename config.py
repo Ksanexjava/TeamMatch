@@ -39,6 +39,7 @@ class Settings:
     support_email: str
     admin_token: str
     telegram_webapp_button: bool
+    auto_covers: bool
 
     @property
     def telegram_webapp_url(self) -> str:
@@ -96,4 +97,6 @@ settings = Settings(
     # 0 — Telegram-бот не показывает кнопку мини-приложения (например, пока оно
     # недоступно части пользователей) и работает только кнопками в чате.
     telegram_webapp_button=os.environ.get("TELEGRAM_WEBAPP_BUTTON", "1") != "0",
+    # Обложки событий сами берутся со страницы мероприятия (og:image). 0 — только вручную в /admin.
+    auto_covers=os.environ.get("AUTO_COVERS", "1") != "0",
 )

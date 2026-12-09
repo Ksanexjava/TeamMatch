@@ -58,7 +58,10 @@ async def lifespan(_: FastAPI):
             log.warning("init_db (попытка %s): %s", attempt + 1, exc)
             await asyncio.sleep(2)
     # Telegram опрашивает отдельный сервис tgbot (диалог в чате + кнопка мини-приложения).
+    covers = asyncio.create_task(_covers_loop()) if settings.auto_covers else None
     yield
+    if covers:
+        covers.cancel()
 
 
 app = FastAPI(title="Тиммейт – мини-приложение", lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -510,7 +513,9 @@ async def admin_events():
 
 @app.post("/api/admin/events", dependencies=[Depends(admin_guard)])
 async def admin_create_event(payload: dict):
-    return await repo.create_event(_clean_event(payload))
+    out = await repo.create_event(_clean_event(payload))
+    _cover_later(out)
+    return out
 
 
 @app.put("/api/admin/events/{event_id}", dependencies=[Depends(admin_guard)])
@@ -518,6 +523,7 @@ async def admin_update_event(event_id: int, payload: dict):
     out = await repo.update_event(event_id, _clean_event(payload))
     if not out:
         raise HTTPException(404, "Мероприятие не найдено")
+    _cover_later(out)
     return out
 
 
@@ -565,6 +571,55 @@ async def admin_cover_from_site(event_id: int):
 @app.delete("/api/admin/events/{event_id}/cover", dependencies=[Depends(admin_guard)])
 async def admin_delete_cover(event_id: int):
     return await _set_cover(event_id, "")
+
+
+# ---------------------------------------------------------------- обложки сами
+
+COVERS_RETRY = 6 * 60 * 60  # у кого обложка не нашлась, пробуем ещё раз через 6 часов
+
+
+async def cover_from_site(ev: dict) -> bool:
+    """Ставит обложкой картинку-превью страницы мероприятия. True — получилось."""
+    try:
+        data, ext = await fetch.download_image(await fetch.preview_image_url(ev["url"]))
+    except fetch.FetchError as exc:
+        log.info("Обложка для «%s» не нашлась: %s", ev.get("title"), exc)
+        return False
+    try:
+        await _set_cover(ev["id"], _save_media(data, ext))
+    except HTTPException:  # мероприятие удалили, пока качали картинку
+        return False
+    return True
+
+
+async def fill_missing_covers() -> int:
+    """У всех мероприятий со ссылкой и без обложки – обложка с их сайта. Сколько получилось."""
+    done = 0
+    for ev in await repo.admin_list_events():
+        if ev.get("url") and not ev.get("cover_url"):
+            done += await cover_from_site(ev)
+    return done
+
+
+async def _covers_loop() -> None:
+    await asyncio.sleep(5)  # дать базе и боту подняться
+    while True:
+        try:
+            done = await fill_missing_covers()
+            if done:
+                log.info("Обложки со страниц мероприятий: %s", done)
+        except Exception:
+            log.exception("Не удалось подтянуть обложки мероприятий")
+        await asyncio.sleep(COVERS_RETRY)
+
+
+def _cover_later(ev: dict) -> None:
+    """Новое мероприятие или новая ссылка без обложки – подтянуть её в фоне, не задерживая ответ."""
+    if not settings.auto_covers or not ev.get("url") or ev.get("cover_url"):
+        return
+    task = asyncio.create_task(cover_from_site(ev))
+    _background.add(task)
+    task.add_done_callback(_background.discard)
 
 
 LEGAL_DIR = STATIC_DIR / "legal"

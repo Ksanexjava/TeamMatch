@@ -1222,8 +1222,8 @@
       card.append(el("span", { class: "glass-dark chip corner" }, icon("sparkle", 14, { fill: "var(--light)" }), fitText(chips.length)));
     }
     const stamps = [
-      el("span", { class: "stamp like", "aria-hidden": "true", text: "ЛАЙК" }),
-      el("span", { class: "stamp nope", "aria-hidden": "true", text: "МИМО" }),
+      el("span", { class: "stamp like", "aria-hidden": "true" }, icon("heart", 18, { fill: "currentColor" }), "Лайк"),
+      el("span", { class: "stamp nope", "aria-hidden": "true" }, icon("close", 18, { width: 2.4 }), "Мимо"),
     ];
     card.append(...stamps);
 
@@ -1380,7 +1380,7 @@
   function tabbar() {
     const tabs = [["events", "События", "calendar"], ["feed", "Люди", "people"], ["matches", "Мэтчи", "chats"]];
     const m = (S.me.stats || {}).matches || 0;
-    return el("nav", { class: "tabbar navy float", "aria-label": "Разделы" }, tabs.map(([id, label, ic]) =>
+    return el("nav", { class: "tabbar", "aria-label": "Разделы" }, tabs.map(([id, label, ic]) =>
       el("button", { class: "tab", "aria-current": S.tab === id ? "page" : null,
         onclick: () => { if (S.tab !== id) { P.haptic("select"); renderMain(id); } } },
         icon(ic, 22, { width: 2 }), label,
@@ -1803,27 +1803,16 @@
     return list.slice().sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
   }
 
-  // Цвет мероприятия – из обложки, как у людей из фото; без обложки – из палитры.
-  function paintEvent(node, ev, shade, grad) {
-    const url = ev.cover_url || "";
-    const set = (t) => {
-      const v = toneVars(t);
-      node.style.setProperty("--deep", v.deep);
-      node.style.setProperty("--light", v.light);
-      if (!url) node.style.background = v.glow;
-      if (shade) shade.style.background = grad(v);
-    };
-    set(toneDone.get(url) || paletteTone("event-" + ev.id));
-    if (url && !toneDone.has(url)) photoTone(url).then((t) => { if (t) set(t); });
-  }
-  const coverShade = (v) => "linear-gradient(180deg,rgba(0,0,0,0) 30%," + v.deep2 + " 100%)";
-  const tileShade = (v) => "linear-gradient(180deg,rgba(0,0,0,0) 18%," + v.deep + " 88%)";
+  const eventSource = (ev) => ev.organizer || cap(ev.format || "") || "";
 
-  function coverArt(ev) {
+  function coverArt(ev, big) {
     if (ev.cover_url) return [el("img", { src: ev.cover_url, alt: "", draggable: "false", loading: "lazy" })];
-    return [el("span", { class: "shape" }), el("span", { class: "org", text: ev.organizer || cap(ev.format || "") || "Мероприятие" }),
-      el("span", { class: "ttl", text: ev.title })];
+    const org = eventSource(ev);
+    return big ? [org ? el("span", { class: "org", text: org }) : null, el("span", { class: "ttl", text: ev.title })]
+      : [el("span", { class: "ph" }, icon("calendar", 22)), org ? el("span", { class: "org", text: org }) : null];
   }
+  const seekersLine = (ev) => ev.seekers
+    ? ev.seekers + " " + plural(ev.seekers, ["человек ищет", "человека ищут", "человек ищут"]) + " команду" : "";
 
   function targetButton(ev, cls) {
     const active = (S.me.event_id || null) === ev.id;
@@ -1848,10 +1837,8 @@
 
   async function renderEvents(root) {
     const me = S.me.profile;
-    root.append(el("header", { class: "topbar" }, meButton(),
-      el("h1", { class: "title", text: "События" }),
-      el("span", { class: "sub topbar-note", text: "скоро закрывается" })));
-    const slot = el("div", { class: "stack", style: "position:relative" }, el("p", { class: "sub", style: "padding:0 8px", text: "Загружаю…" }));
+    root.append(el("header", { class: "topbar" }, meButton(), el("h1", { class: "title", text: "События" })));
+    const slot = el("div", { class: "stack" }, el("p", { class: "sub", text: "Загружаю…" }));
     root.append(slot);
     let events;
     S.events = null;
@@ -1878,23 +1865,18 @@
         el("button", { class: "soft pill", type: "button", "aria-pressed": String(f === id), text: label,
           onclick: () => { if (f !== id) { f = id; P.haptic("select"); draw(); } } })));
       if (!list.length) {
-        fill(slot, fbar, el("div", { class: "panel pad", style: "text-align:center" },
-          el("p", { class: "sub", text: "По этому фильтру мероприятий нет" })));
+        fill(slot, fbar, el("p", { class: "sub", style: "padding:24px 0;text-align:center", text: "По этому фильтру мероприятий нет" }));
         return;
       }
 
-      // Карусель: текущая обложка по центру, соседние выглядывают по краям.
+      // Карусель ближайших по дедлайну: текущая обложка по центру, соседние выглядывают по краям.
       let cur = Math.max(0, soon.findIndex((ev) => ev.id === S.me.event_id));
-      const ambient = el("div", { class: "ambient", "aria-hidden": "true" });
-      const car = el("div", { class: "carousel", "aria-label": "Скоро закрывается" });
+      const car = el("div", { class: "carousel", "aria-label": "Ближайшие по дедлайну" });
       const dots = el("div", { class: "dots", "aria-hidden": "true" });
       const info = el("div", { class: "ev-info", "aria-live": "polite" });
       soon.forEach((ev, i) => {
-        const shade = el("span", { class: "shade" });
-        const b = el("button", { class: "cover" + (ev.cover_url ? " has-img" : ""), type: "button",
-          "aria-label": ev.title + ", " + closesText(ev) + ". Подробнее",
-          onclick: () => { if (i === cur) openEvent(ev); else go(i); } }, ...coverArt(ev), ev.cover_url ? shade : null);
-        paintEvent(b, ev, ev.cover_url ? shade : null, coverShade);
+        const b = el("button", { class: "cover", type: "button", "aria-label": ev.title + ", " + closesText(ev) + ". Подробнее",
+          onclick: () => { if (i === cur) openEvent(ev); else go(i); } }, ...coverArt(ev, true));
         car.append(b);
         dots.append(el("i"));
       });
@@ -1902,24 +1884,21 @@
         const ev = soon[cur];
         [...dots.children].forEach((d, i) => { d.className = i === cur ? "on" : ""; });
         [...car.children].forEach((c, i) => c.classList.toggle("dim", i !== cur));
-        if (ev.cover_url) { ambient.style.background = ""; ambient.style.backgroundImage = 'url("' + ev.cover_url + '")'; }
-        else { ambient.style.backgroundImage = ""; ambient.style.background = toneVars(paletteTone("event-" + ev.id)).accent; }
         const active = (S.me.event_id || null) === ev.id;
-        const meta = [ev.organizer, cap(ev.format || ""), ev.city && !/онлайн/i.test(ev.city) ? ev.city : "",
-          ev.team_size ? "команда " + ev.team_size : ""].filter(Boolean);
-        info.replaceChildren(
-          el("span", { class: "soft chip" }, icon("clock", 14, { width: 2.6, color: "var(--link)" }), closesText(ev)),
+        const meta = [ev.organizer, cap(ev.format || ""), ev.city && !/онлайн/i.test(ev.city) ? ev.city : ""].filter(Boolean);
+        const seek = seekersLine(ev);
+        info.replaceChildren(...[
+          el("p", { class: "when", text: closesText(ev) }),
           el("h2", { text: ev.title }),
-          meta.length ? el("p", { class: "sub", text: meta.join(" · ") }) : null,
+          meta.length ? el("p", { class: "sub", text: meta.join(", ") }) : null,
+          seek ? el("p", { class: "sub", text: seek }) : null,
           el("div", { class: "ev-actions" },
             active
-              ? el("button", { class: "soft pill", type: "button", onclick: () => renderMain("feed") }, icon("check", 16, { width: 2.6 }), "Ищешь здесь · к людям")
-              : el("button", { class: "solid pill go", type: "button", onclick: () => setEvent(ev.id) },
-                ev.seekers ? ev.seekers + " " + plural(ev.seekers, ["ищет", "ищут", "ищут"]) + " команду" : "Искать команду здесь",
-                icon("right", 16, { width: 2.4 })),
+              ? el("button", { class: "soft pill", type: "button", onclick: () => renderMain("feed") }, icon("check", 16, { width: 2.4 }), "Ищешь здесь")
+              : el("button", { class: "solid pill go", type: "button", onclick: () => setEvent(ev.id) }, "Искать команду здесь"),
             ev.url ? el("button", { class: "soft ib", type: "button", "aria-label": "Сайт мероприятия: " + ev.title,
-              onclick: () => P.openLink(ev.url) }, icon("external", 18, { width: 2.2 })) : null),
-        );
+              onclick: () => P.openLink(ev.url) }, icon("external", 18, { width: 2 })) : null),
+        ].filter(Boolean));
       };
       const step = () => (car.children[0] ? car.children[0].offsetWidth + 12 : 1);
       const go = (i) => { cur = i; car.scrollTo({ left: i * step(), behavior: "smooth" }); paint(); };
@@ -1932,27 +1911,21 @@
         });
       }, { passive: true });
 
-      // Все события – высокими плитками с обложкой, по дедлайну.
+      // Все события: обложка, под ней название и дата – по дедлайну.
       const tiles = list.map((ev) => {
         const active = (S.me.event_id || null) === ev.id;
-        const shade = el("span", { class: "shade", "aria-hidden": "true" });
-        const t = el("button", { class: "tile" + (active ? " on" : "") + (ev.cover_url ? " has-img" : ""), type: "button",
-          "aria-label": ev.title + ", " + tileDate(ev) + (active ? ", ищешь здесь" : ""), onclick: () => openEvent(ev) },
-          ev.cover_url ? el("img", { src: ev.cover_url, alt: "", loading: "lazy", draggable: "false" }) : el("span", { class: "shape" }),
-          shade,
-          el("span", { class: "tbody" },
-            el("span", { class: "glass chip", text: tileDate(ev) }),
-            el("b", { text: ev.title }),
-            el("small", { text: active ? "ищешь здесь" : ev.seekers ? ev.seekers + " " + plural(ev.seekers, ["ищет", "ищут", "ищут"]) + " команду" : "будь первым" })));
-        paintEvent(t, ev, shade, tileShade);
-        return t;
+        const thumb = el("span", { class: "tcover", "aria-hidden": "true" }, ...coverArt(ev, false));
+        const note = active ? "ищешь здесь" : ev.seekers ? "ищут: " + ev.seekers : "";
+        return el("button", { class: "tile" + (active ? " on" : ""), type: "button",
+          "aria-label": ev.title + ", " + tileDate(ev) + (note ? ", " + note : ""), onclick: () => openEvent(ev) },
+          thumb, el("b", { text: ev.title }), el("small", { text: tileDate(ev) + (note ? ", " + note : "") }));
       });
 
       paint();
-      fill(slot, fbar, ambient, car, soon.length > 1 ? dots : null, info,
-        el("section", { class: "events-panel stack" },
-          el("div", { class: "head", style: "padding:0 2px" }, el("h2", { class: "title", text: "Все события" }),
-            el("span", { class: "sub", style: "font-size:14px", text: "по дедлайну · " + list.length })),
+      fill(slot, fbar, car, soon.length > 1 ? dots : null, info,
+        el("section", { class: "ev-all stack" },
+          el("div", { class: "head" }, el("h2", { class: "title", style: "font-size:18px", text: "Все события" }),
+            el("span", { class: "sub", text: String(list.length) })),
           el("div", { class: "tiles" }, tiles)));
       requestAnimationFrame(() => { car.scrollLeft = cur * step(); });
     };
