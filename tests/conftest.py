@@ -15,3 +15,4 @@ os.environ["REDIS_URL"] = ""
 for _name in ("TELEGRAM_BOT_USERNAME", "MAX_BOT_USERNAME", "WEBAPP_URL", "WEBAPP_DOMAIN", "LEGAL_BASE_URL", "ADMIN_TOKEN"):
     os.environ[_name] = ""
 os.environ["TELEGRAM_WEBAPP_BUTTON"] = "1"
+os.environ["AUTO_COVERS"] = "0"  # тесты не ходят в интернет за обложками

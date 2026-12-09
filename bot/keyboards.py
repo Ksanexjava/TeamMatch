@@ -108,7 +108,7 @@ def link_code_kb(code: str) -> list:
     """Под кодом привязки: открыть Telegram-бота сразу с кодом (если имя бота задано)."""
     kb = InlineKeyboardBuilder()
     if settings.telegram_bot_username:
-        kb.row(LinkButton(text="Открыть Тиммейт в Telegram",
+        kb.row(LinkButton(text="Открыть Mate в Telegram",
                           url=f"https://t.me/{settings.telegram_bot_username}?start=link-{code}"))
     kb.row(CallbackButton(text="← Назад к анкете", payload=MENU_PROFILE))
     return _markup(kb)

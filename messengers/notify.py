@@ -29,7 +29,7 @@ async def send(user_id: str, text: str, *, max_bot=None, max_attachments=None, t
     """Отправить текст. Ошибки глушим: уведомление не должно ломать лайк.
 
     tg_text — свой вариант текста для Telegram, где вместо кнопок бота MAX
-    под сообщением одна кнопка «Открыть Тиммейт».
+    под сообщением одна кнопка «Открыть Mate».
     """
     platform = ids.platform_of(user_id)
     try:

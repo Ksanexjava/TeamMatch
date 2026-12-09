@@ -7,7 +7,7 @@
   <meta name="color-scheme" content="light dark">
   <title>Mate-бот – мероприятия</title>
   <link rel="icon" href="/static/mark.png">
-  <link rel="stylesheet" href="/static/fonts/fonts.css?v=8">
+  <link rel="stylesheet" href="/static/fonts/fonts.css?v=12">
   <link rel="stylesheet" href="/static/app.css?v=8">
   <style>
     .wrap { max-width: 760px; margin: 0 auto; padding: 20px 18px 60px; }
@@ -33,7 +33,7 @@
 <body>
 <div class="wrap">
   <h1 class="brand" style="font-size:28px;margin-bottom:4px">Mate-бот.</h1>
-  <p class="sub" style="margin-bottom:18px">Мероприятия – то, что видят люди в ленте и в боте. Обложка – картинка 16:9: загрузите файлом или возьмите со страницы мероприятия</p>
+  <p class="sub" style="margin-bottom:18px">Мероприятия – то, что видят люди в ленте и в боте. Обложка – картинка 16:9: если указана ссылка, она подтянется со страницы мероприятия сама (через несколько секунд после сохранения); можно и загрузить свою</p>
 
   <section id="gate" class="field">
     <label class="k" for="token">Токен редактора</label>
@@ -182,7 +182,7 @@
       img.src = ev.cover_url; img.alt = "Обложка";
       cover.appendChild(img);
     } else {
-      cover.textContent = "Без обложки – в приложении будет цветная плитка";
+      cover.textContent = ev.url ? "Обложки пока нет – подтянется с сайта сама, если там есть картинка-превью" : "Без обложки – добавьте ссылку на сайт или загрузите картинку";
     }
     var cmsg = document.createElement("p");
     cmsg.className = "sub";

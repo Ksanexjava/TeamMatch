@@ -1,4 +1,4 @@
-"""Мини-приложение Тиммейт: HTTP API + статика фронтенда.
+"""Мини-приложение Mate-бота: HTTP API + статика фронтенда.
 
 Работает поверх того же ядра (core/) и той же базы (db/), что и бот в MAX.
 Один и тот же фронтенд открывается и в Telegram, и в MAX — площадку клиент
@@ -30,7 +30,7 @@ from core.recommendations import build_feed, explain
 from db import repo
 from db.session import init_db
 from messengers import ids, notify
-from webapp import fetch, profiles
+from webapp import fetch, images, profiles
 from webapp.auth import AuthError, WebAppUser, dev_user, validate
 
 log = logging.getLogger("webapp")
@@ -57,11 +57,19 @@ async def lifespan(_: FastAPI):
         except Exception as exc:  # бот и мини-апп стартуют одновременно и могут столкнуться на create_all
             log.warning("init_db (попытка %s): %s", attempt + 1, exc)
             await asyncio.sleep(2)
+    # Фото, сохранённые до того, как сервер научился вырезать EXIF, – тоже без метаданных.
+    with contextlib.suppress(Exception):
+        scrubbed = await asyncio.to_thread(images.scrub_dir, MEDIA_DIR)
+        if scrubbed:
+            log.info("Убраны метаданные из %s картинок", scrubbed)
     # Telegram опрашивает отдельный сервис tgbot (диалог в чате + кнопка мини-приложения).
+    covers = asyncio.create_task(_covers_loop()) if settings.auto_covers else None
     yield
+    if covers:
+        covers.cancel()
 
 
-app = FastAPI(title="Тиммейт – мини-приложение", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="Mate-бот – мини-приложение", lifespan=lifespan, docs_url=None, redoc_url=None)
 
 
 @app.exception_handler(AuthError)
@@ -129,6 +137,11 @@ async def me(user: WebAppUser = Depends(current_user)):
         "event_id": await repo.get_target_event(user.profile_id),
         "stats": {"incoming_likes": 0, "matches": 0},
         "report_email": settings.support_email,
+        # Ссылки на ботов – для кнопки «Позвать однокурсников».
+        "invite": {
+            "tg": f"https://t.me/{settings.telegram_bot_username}" if settings.telegram_bot_username else "",
+            "max": f"https://max.ru/{settings.max_bot_username}" if settings.max_bot_username else "",
+        },
         "legal": {
             "consent_url": "/legal/consent",
             "privacy_url": "/legal/privacy",
@@ -196,8 +209,9 @@ def _delete_photo_file(profile: dict | None) -> None:
 
 
 def _save_media(data: bytes, ext: str) -> str:
+    """Сохранить картинку без метаданных (EXIF с координатами съёмки и т. п.)."""
     name = f"{uuid.uuid4().hex}.{ext}"
-    (MEDIA_DIR / name).write_bytes(data)
+    (MEDIA_DIR / name).write_bytes(images.strip_metadata(data, ext))
     return f"web:{name}"
 
 
@@ -287,7 +301,11 @@ async def update_settings(payload: dict, user: WebAppUser = Depends(current_user
         )
     if "event_id" in payload:
         raw = payload.get("event_id")
-        out["event_id"] = await repo.set_target_event(user.profile_id, int(raw) if raw else None)
+        try:
+            event_id = int(raw) if raw else None
+        except (TypeError, ValueError):
+            raise HTTPException(422, "Неизвестное мероприятие") from None
+        out["event_id"] = await repo.set_target_event(user.profile_id, event_id)
     if not out:
         out["search_mode"] = await repo.get_search_mode(user.profile_id)
     return out
@@ -510,7 +528,9 @@ async def admin_events():
 
 @app.post("/api/admin/events", dependencies=[Depends(admin_guard)])
 async def admin_create_event(payload: dict):
-    return await repo.create_event(_clean_event(payload))
+    out = await repo.create_event(_clean_event(payload))
+    _cover_later(out)
+    return out
 
 
 @app.put("/api/admin/events/{event_id}", dependencies=[Depends(admin_guard)])
@@ -518,6 +538,7 @@ async def admin_update_event(event_id: int, payload: dict):
     out = await repo.update_event(event_id, _clean_event(payload))
     if not out:
         raise HTTPException(404, "Мероприятие не найдено")
+    _cover_later(out)
     return out
 
 
@@ -567,6 +588,55 @@ async def admin_delete_cover(event_id: int):
     return await _set_cover(event_id, "")
 
 
+# ---------------------------------------------------------------- обложки сами
+
+COVERS_RETRY = 6 * 60 * 60  # у кого обложка не нашлась, пробуем ещё раз через 6 часов
+
+
+async def cover_from_site(ev: dict) -> bool:
+    """Ставит обложкой картинку-превью страницы мероприятия. True — получилось."""
+    try:
+        data, ext = await fetch.download_image(await fetch.preview_image_url(ev["url"]))
+    except fetch.FetchError as exc:
+        log.info("Обложка для «%s» не нашлась: %s", ev.get("title"), exc)
+        return False
+    try:
+        await _set_cover(ev["id"], _save_media(data, ext))
+    except HTTPException:  # мероприятие удалили, пока качали картинку
+        return False
+    return True
+
+
+async def fill_missing_covers() -> int:
+    """У всех мероприятий со ссылкой и без обложки – обложка с их сайта. Сколько получилось."""
+    done = 0
+    for ev in await repo.admin_list_events():
+        if ev.get("url") and not ev.get("cover_url"):
+            done += await cover_from_site(ev)
+    return done
+
+
+async def _covers_loop() -> None:
+    await asyncio.sleep(5)  # дать базе и боту подняться
+    while True:
+        try:
+            done = await fill_missing_covers()
+            if done:
+                log.info("Обложки со страниц мероприятий: %s", done)
+        except Exception:
+            log.exception("Не удалось подтянуть обложки мероприятий")
+        await asyncio.sleep(COVERS_RETRY)
+
+
+def _cover_later(ev: dict) -> None:
+    """Новое мероприятие или новая ссылка без обложки – подтянуть её в фоне, не задерживая ответ."""
+    if not settings.auto_covers or not ev.get("url") or ev.get("cover_url"):
+        return
+    task = asyncio.create_task(cover_from_site(ev))
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+
+
 LEGAL_DIR = STATIC_DIR / "legal"
 
 
@@ -598,7 +668,8 @@ async def media_file(name: str):
     path = MEDIA_DIR / Path(name).name
     if not path.is_file():
         raise HTTPException(404)
-    return FileResponse(path, headers={"Cache-Control": "public, max-age=604800"})
+    # private: фото анкеты не должно оседать в общих кешах (прокси, CDN) после «Удалить мои данные».
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=86400"})
 
 
 @app.get("/healthz")

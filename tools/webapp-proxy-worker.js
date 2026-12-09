@@ -59,7 +59,7 @@ export default {
     } catch (e) {
       // Понятный текст вместо пустой страницы, если сервер не отвечает.
       return new Response(
-        "Сервер Тиммейта не отвечает: " + ((e && e.message) || "нет соединения"),
+        "Сервер Mate-бота не отвечает: " + ((e && e.message) || "нет соединения"),
         { status: 502, headers: { "Content-Type": "text/plain; charset=utf-8" } },
       );
     }
