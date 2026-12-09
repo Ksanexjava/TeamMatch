@@ -99,7 +99,8 @@ async def seed_test_profiles() -> None:
 async def seed_events() -> None:
     """Разовая загрузка мероприятий из data/events.json, если таблица пуста.
 
-    Файл нужен для первичного наполнения и переноса между стендами.
+    Файл нужен для первичного наполнения и переноса между стендами. В уже работающую базу
+    его заливает tools/import_events.py. Обложки лежат в webapp/static/events.
     Обычный путь — редактор на /admin: там события заводятся руками,
     с реальными датами и ссылками. Выдуманных мероприятий в файле быть не должно.
     """
@@ -121,6 +122,8 @@ async def seed_events() -> None:
                     starts_on=date.fromisoformat(item["starts_on"]) if item.get("starts_on") else None,
                     deadline_on=date.fromisoformat(item["deadline_on"]) if item.get("deadline_on") else None,
                     about=item.get("about", ""),
+                    cover=f"static:{item['cover']}" if item.get("cover") else "",
+                    is_published=item.get("is_published", True),
                 )
             )
         await session.commit()

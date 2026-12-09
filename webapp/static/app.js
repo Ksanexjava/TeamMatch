@@ -51,6 +51,19 @@
       safe(() => t.setBottomBarColor && t.setBottomBarColor(dark ? "#0E1118" : "#F6F4EF"));
     };
     const takeScheme = (s) => { if (s === "dark" || s === "light") root.dataset.theme = s; };
+    // Отступы полноэкранного режима: вырез экрана и кнопки Telegram «Закрыть» / «⋯».
+    // Свежий SDK сам кладёт их в --tg-*-safe-area-inset-*, здесь – подстраховка для старых
+    // версий и для момента, когда SDK уже знает отступы, а переменные ещё не выставил.
+    const insets = () => {
+      const t = tg();
+      if (!t) return;
+      [["safe-area-inset", t.safeAreaInset], ["content-safe-area-inset", t.contentSafeAreaInset]].forEach(([name, v]) => {
+        if (!v) return;
+        ["top", "bottom", "left", "right"].forEach((side) => {
+          if (typeof v[side] === "number") root.style.setProperty("--tg-" + name + "-" + side, v[side] + "px");
+        });
+      });
+    };
 
     const api = {
       name,
@@ -70,7 +83,11 @@
           safe(() => t.disableVerticalSwipes && t.disableVerticalSwipes());
           takeScheme(t.colorScheme);
           paint();
-          if (!ready) safe(() => t.onEvent("themeChanged", () => { takeScheme(t.colorScheme); paint(); }));
+          safe(insets);
+          if (!ready) {
+            safe(() => t.onEvent("themeChanged", () => { takeScheme(t.colorScheme); paint(); }));
+            ["safeAreaChanged", "contentSafeAreaChanged", "fullscreenChanged"].forEach((e) => safe(() => t.onEvent(e, () => safe(insets))));
+          }
         }
         if (m) {
           safe(() => m.ready && m.ready());
@@ -1982,8 +1999,8 @@
       const list = all.filter(fits);
       const open = list.filter((ev) => !regClosed(ev));
       const soon = (open.length ? open : list).slice(0, 5);
-      const fbar = el("div", { class: "chips", role: "group", "aria-label": "Фильтр событий" }, filters.map(([id, label]) =>
-        el("button", { class: "soft pill", type: "button", "aria-pressed": String(f === id), text: label,
+      const fbar = el("div", { class: "seg", role: "group", "aria-label": "Фильтр событий" }, filters.map(([id, label]) =>
+        el("button", { type: "button", "aria-pressed": String(f === id), text: label,
           onclick: () => { if (f !== id) { f = id; P.haptic("select"); draw(); } } })));
       if (!list.length) {
         fill(slot, fbar, el("p", { class: "sub", style: "padding:24px 0;text-align:center", text: "По этому фильтру мероприятий нет" }));
