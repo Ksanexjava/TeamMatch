@@ -1,6 +1,6 @@
 /* Mate – мини-приложение для Telegram и MAX.
    Без сборки и зависимостей: один файл, работает в обоих мессенджерах.
-   Дизайн «Версия 2» (miniapp.css): светлая и тёмная тема по теме устройства,
+   Дизайн «Версия 3: спокойная» (miniapp.css): светлая и тёмная тема по теме устройства,
    карточка человека в цвете его фотографии.
    Весь пользовательский текст вставляется через textContent (см. el()), не через innerHTML. */
 (function () {
@@ -45,9 +45,10 @@
       const t = tg();
       if (!t) return;
       const dark = isDark();
-      safe(() => t.setHeaderColor && t.setHeaderColor(dark ? "#1E2740" : "#F0EADC"));
-      safe(() => t.setBackgroundColor && t.setBackgroundColor(dark ? "#141A2C" : "#E7DFCC"));
-      safe(() => t.setBottomBarColor && t.setBottomBarColor(dark ? "#141A2C" : "#E7DFCC"));
+      // Те же цвета, что --bg-b в miniapp.css: шапка и фон мессенджера сливаются с экраном.
+      safe(() => t.setHeaderColor && t.setHeaderColor(dark ? "#171D30" : "#F2EDE3"));
+      safe(() => t.setBackgroundColor && t.setBackgroundColor(dark ? "#171D30" : "#F2EDE3"));
+      safe(() => t.setBottomBarColor && t.setBottomBarColor(dark ? "#171D30" : "#F2EDE3"));
     };
     const takeScheme = (s) => { if (s === "dark" || s === "light") root.dataset.theme = s; };
 
@@ -191,6 +192,7 @@
     check: ["M20 6 9 17l-5-5"],
     heart: ["M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"],
     copy: [{ rect: [9, 9, 13, 13, 2] }, "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"],
+    share: ["M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8", "M16 6l-4-4-4 4", "M12 2v13"],
     edit: ["M12 20h9", "M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"],
     camera: ["M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z", { circle: [12, 13, 3] }],
     external: ["M15 3h6v6", "M10 14 21 3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"],
@@ -271,6 +273,7 @@
 
   function pushLayer(node, onClose) {
     const prevBack = currentBack;
+    const opener = document.activeElement;
     let closed = false;
     const close = () => {
       if (closed) return; closed = true;
@@ -278,6 +281,10 @@
       const i = layers.indexOf(close); if (i >= 0) layers.splice(i, 1);
       setBack(prevBack);
       if (onClose) onClose();
+      // Фокус – обратно на кнопку, которая открыла слой (если она ещё на экране).
+      if (opener && opener.isConnected && typeof opener.focus === "function" && !node.contains(document.activeElement)) {
+        opener.focus({ preventScroll: true });
+      }
     };
     $sheetRoot.append(node);
     layers.push(close);
@@ -287,6 +294,18 @@
   function closeAllSheets() { while (layers.length) layers[layers.length - 1](); }
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && layers.length) { layers[layers.length - 1](); return; }
+    if (e.key === "Tab" && layers.length) {
+      // Фокус ходит по кругу внутри верхнего слоя и не проваливается на экран под ним.
+      const top = $sheetRoot.lastElementChild;
+      const items = top ? [...top.querySelectorAll("button,a[href],input,textarea,select,[tabindex]:not([tabindex='-1'])")]
+        .filter((n) => !n.disabled && n.offsetParent !== null) : [];
+      if (!items.length) return;
+      const first = items[0], last = items[items.length - 1];
+      if (!top.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && (document.activeElement === first || document.activeElement === top.querySelector("[role=dialog]"))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      return;
+    }
     // Стрелки на ленте: вправо – лайк, влево – мимо.
     if (layers.length || !S.deckAct || e.target.closest("input,textarea,button,a")) return;
     if (e.key === "ArrowRight") S.deckAct("like");
@@ -521,7 +540,14 @@
       const main = page.querySelector("main .doc-body") || page.querySelector("main");
       main.querySelectorAll("script,style,link,header.doc-top,h1").forEach((n) => n.remove());
       body.replaceChildren(...[...main.childNodes].map((n) => document.importNode(n, true)));
-      body.querySelectorAll("a[href]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); P.openLink(a.href); }));
+      // Ссылки между нашими документами – тоже шторкой, остальные – в браузере.
+      const DOCS = { "/legal/consent": "Согласие на обработку данных", "/legal/privacy": "Политика обработки данных" };
+      body.querySelectorAll("a[href]").forEach((a) => a.addEventListener("click", (e) => {
+        e.preventDefault();
+        const u = new URL(a.getAttribute("href"), location.href);
+        const doc = u.origin === location.origin && DOCS[u.pathname.replace(/\.html$/, "").replace(/\/$/, "")];
+        if (doc) openDoc(u.pathname, doc); else P.openLink(u.href);
+      }));
     } catch (e) {
       body.replaceChildren(el("p", { text: "Не удалось открыть документ." }),
         el("button", { class: "cta soft", text: "Открыть в браузере", onclick: () => P.openLink(url) }));
@@ -666,7 +692,10 @@
         close),
       input, errorBox, submit,
     ), { label: "Подключить анкету" });
+    let sending = false;
     const run = async (replace) => {
+      if (sending) return; // Enter во время запроса не отправляет код второй раз
+      sending = true;
       submit.disabled = true;
       try {
         await api("POST", "/api/link", { code: input.value, replace: !!replace });
@@ -677,6 +706,7 @@
         await boot();
       } catch (e) {
         submit.disabled = false;
+        sending = false;
         if (e.data.code === "has_profile") {
           const ok = await confirmSheet({
             title: "Две анкеты?",
@@ -1018,14 +1048,35 @@
     return res.blob();
   }
 
+  // Фото с камеры телефона бывает 8–15 МБ и с EXIF (координаты съёмки). Пересобираем его
+  // на устройстве: длинная сторона до 1600 px, JPEG – так оно лёгкое и без метаданных.
+  async function shrinkPhoto(file) {
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const k = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * k);
+    canvas.height = Math.round(bitmap.height * k);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    if (bitmap.close) bitmap.close();
+    const blob = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.85));
+    if (!blob) throw new Error("toBlob");
+    return blob;
+  }
+
   function pickImageFile(onFile) {
     const input = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp", style: "display:none" });
-    input.addEventListener("change", () => {
+    input.addEventListener("change", async () => {
       const file = input.files && input.files[0];
       input.remove();
       if (!file) return;
-      if (file.size > 5 * 1024 * 1024) return toast("Фото больше 5 МБ");
-      onFile(file);
+      let photo = file;
+      try { photo = await shrinkPhoto(file); }
+      catch (e) { /* старый браузер – отправим как есть, сервер сам уберёт метаданные */ }
+      if (photo.size > 5 * 1024 * 1024) return toast("Фото больше 5 МБ – выбери другое");
+      onFile(photo);
     });
     document.body.append(input);
     input.click();
@@ -1116,6 +1167,7 @@
             el("span", { text: contactAuto() ? "Контакт из " + P.label + ". Откроется только при взаимном лайке" : "Откроется только при взаимном лайке" }))));
     };
 
+    let shownStep = -1;
     const render = (focusId) => {
       const s = STEPS[step];
       setBack(back);
@@ -1141,13 +1193,18 @@
           el("span", { class: "n", text: (step + 1) + "/" + STEPS.length }),
         ),
         el("div", { style: "padding:6px 6px 0" },
-          el("h1", { class: "title", text: s.title }),
+          el("h1", { class: "title", id: "wizard-title", tabindex: "-1", text: s.title }),
           el("p", { class: "sub", style: "margin-top:6px", text: s.sub }),
         ),
         body,
         el("div", { class: "footer" }, next),
       ));
       if (focusId) { const f = document.getElementById(focusId); if (f) f.focus(); }
+      else if (shownStep !== step && shownStep !== -1) {
+        // Новый шаг: читалка экрана начинает с его заголовка, а не теряет место.
+        const h = document.getElementById("wizard-title"); if (h) h.focus({ preventScroll: true });
+      }
+      shownStep = step;
     };
     render();
   }
@@ -1257,6 +1314,7 @@
     card.addEventListener("pointerdown", (e) => {
       if (e.button > 0 || e.target.closest("a,button,input,textarea")) return;
       active = true; horizontal = null; moved = false; startX = e.clientX; startY = e.clientY; dx = 0;
+      card.classList.remove("nudgeR", "nudgeL"); // анимация подсказки иначе перебивает движение за пальцем
     });
     card.addEventListener("pointermove", (e) => {
       if (!active) return;
@@ -1341,6 +1399,9 @@
       p.website ? sec("Сайт", el("p", {}, el("a", { href: p.website, text: p.website.replace(/^https?:\/\//, ""),
         rel: "noopener nofollow", onclick: (e) => { e.preventDefault(); P.openLink(p.website); } }))) : null,
       o.contact && p.contact ? sec("Контакт", contactRow(p, true)) : null,
+      S.me.profile && p.id && p.id !== S.me.profile.id
+        ? el("button", { class: "textbtn report-link", type: "button", onclick: () => openReport(p) }, icon("flag", 16), "Пожаловаться на анкету")
+        : null,
     );
     view.append(photo,
       el("div", { class: "bar" }, el("button", { class: "glass ib", "aria-label": "Закрыть анкету", onclick: () => close() }, icon("back", 22))),
@@ -1377,15 +1438,26 @@
         sub ? el("p", { class: "sub", style: "font-size:13px;line-height:18px", text: sub }) : null));
   }
 
+  // Какие мэтчи человек уже видел – чтобы значок на вкладке показывал только новые.
+  const seenKey = () => "mate.seenMatches." + ((S.me.profile && S.me.profile.id) || "");
+  function seenMatches() {
+    try { return new Set(JSON.parse(localStorage.getItem(seenKey()) || "[]")); } catch (e) { return null; }
+  }
+  function markMatchesSeen(ids) {
+    try { localStorage.setItem(seenKey(), JSON.stringify(ids)); } catch (e) { /* без хранилища – значок как раньше */ }
+  }
+
   function tabbar() {
     const tabs = [["events", "События", "calendar"], ["feed", "Люди", "people"], ["matches", "Мэтчи", "chats"]];
-    const m = (S.me.stats || {}).matches || 0;
+    const seen = seenMatches();
+    const total = (S.me.stats || {}).matches || 0;
+    const m = seen ? Math.max(0, total - seen.size) : total;
     return el("nav", { class: "tabbar", "aria-label": "Разделы" }, tabs.map(([id, label, ic]) =>
       el("button", { class: "tab", "aria-current": S.tab === id ? "page" : null,
         onclick: () => { if (S.tab !== id) { P.haptic("select"); renderMain(id); } } },
         icon(ic, 22, { width: 2 }), label,
         id === "matches" && m ? el("span", { class: "badge", text: String(m) }) : null,
-        id === "matches" && m ? el("span", { class: "sr", text: ", мэтчей: " + m }) : null)));
+        id === "matches" && m ? el("span", { class: "sr", text: ", новых мэтчей: " + m }) : null)));
   }
 
   function renderMain(tab) {
@@ -1415,9 +1487,11 @@
     ["city", "Мой город", (p) => p.city || "Город не указан"],
   ];
 
+  const pendingSwipes = new Set();
   async function loadFeed() {
     const r = await api("GET", "/api/feed");
-    const known = new Set(S.feed.map((i) => i.profile.id));
+    // Тех, по кому свайп ещё летит на сервер, обратно в колоду не берём.
+    const known = new Set(S.feed.map((i) => i.profile.id).concat([...pendingSwipes]));
     S.feed = S.feed.concat(r.items.filter((i) => !known.has(i.profile.id)));
     S.feedRemaining = r.remaining;
     S.feedSkipped = r.skipped;
@@ -1543,31 +1617,41 @@
       nodes.push(back);
     }
 
-    let busy = false;
+    let used = false;
     let card, stamps;
+    // Следующая карточка уже загружена – показываем её сразу, а свайп уходит на сервер в фоне:
+    // на медленной сети лента не «замерзает». Не ушёл – человек возвращается наверх колоды.
     async function act(kind, message) {
-      if (busy) return;
-      busy = true;
+      if (used) return;
+      used = true;
       closeAllSheets();
       flyOut(card, stamps, kind === "skip" ? "left" : "right");
       if (back) back.classList.remove("back");
       P.haptic(kind === "skip" ? "light" : "medium");
+      const id = item.profile.id;
+      S.feed = S.feed.filter((i) => i !== item);
+      pendingSwipes.add(id);
+      const shown = S.feed.length > 0;
+      if (shown) setTimeout(() => { if (deck.isConnected) drawDeck(deck); }, 260);
+      let r;
       try {
-        const r = await api("POST", "/api/swipe", { to_id: item.profile.id, action: kind === "skip" ? "skip" : "like", message: message || "" });
-        S.feed.shift();
-        if (S.feed.length < 3 && S.feedRemaining > 0) loadFeed().catch(() => {});
-        if (!S.feed.length) { try { await loadFeed(); } catch (e) { /* покажем пустую ленту */ } }
-        // После мэтча перерисовываем экран целиком – чтобы обновился счётчик на вкладке «Мэтчи».
-        if (r.matched) { await refreshMe(); showMatch(r.partner, () => { if (S.tab === "feed" && deck.isConnected) renderMain("feed"); }); }
-        else if (deck.isConnected) drawDeck(deck);
+        r = await api("POST", "/api/swipe", { to_id: id, action: kind === "skip" ? "skip" : "like", message: message || "" });
       } catch (e) {
-        if (e.status === 404) { S.feed.shift(); if (deck.isConnected) drawDeck(deck); return; }
-        card.style.transform = ""; card.style.opacity = "";
-        stamps.forEach((s) => { s.style.opacity = ""; });
-        if (back) back.classList.add("back");
-        busy = false;
+        pendingSwipes.delete(id);
+        if (e.status === 404) { if (!shown && deck.isConnected) drawDeck(deck); return; } // анкету уже удалили
+        S.feed.unshift(item);
         toast(e.message);
+        if (deck.isConnected) drawDeck(deck);
+        return;
       }
+      pendingSwipes.delete(id);
+      if (S.feed.length < 3 && S.feedRemaining > 0) {
+        const more = loadFeed().catch(() => {});
+        if (!S.feed.length) await more;
+      }
+      // После мэтча перерисовываем экран целиком – чтобы обновился счётчик на вкладке «Мэтчи».
+      if (r.matched) { await refreshMe(); showMatch(r.partner, () => { if (S.tab === "feed" && deck.isConnected) renderMain("feed"); }); }
+      else if (!shown && deck.isConnected) drawDeck(deck);
     }
     const letter = () => openLetter(item.profile, (m) => act("like", m));
     const open = () => openPerson(item.profile, {
@@ -1588,26 +1672,54 @@
       button ? el("button", { class: "cta " + (cls || "solid"), text: button, onclick }) : null);
   }
 
+  // «Позвать однокурсников»: в Telegram – окно «Поделиться», в остальных – системное
+  // «Поделиться» или ссылка на бота в буфер обмена.
+  function inviteLink() {
+    const inv = S.me.invite || {};
+    return P.name === "max" ? (inv.max || inv.tg || "") : (inv.tg || inv.max || "");
+  }
+  async function invite() {
+    const url = inviteLink();
+    const text = S.feedEvent
+      ? "Собираю команду на «" + S.feedEvent.title + "» – заходи в Mate-бот, найдёмся там"
+      : "Ищу сокомандников на хакатоны и кейс-чемпионаты – заходи в Mate-бот";
+    if (P.name === "tg" && url.startsWith("https://t.me/")) {
+      return P.openMessengerLink("https://t.me/share/url?url=" + encodeURIComponent(url) + "&text=" + encodeURIComponent(text));
+    }
+    if (navigator.share) {
+      try { await navigator.share({ text, url }); return; }
+      catch (e) { if (e && e.name === "AbortError") return; }
+    }
+    copy(text + ": " + url);
+  }
+  function inviteButton() {
+    return inviteLink() ? el("button", { class: "cta soft", type: "button", onclick: invite }, icon("share", 18), "Позвать однокурсников") : null;
+  }
+
   function feedEmpty() {
     if (S.feedEvent) {
-      return emptyBox("Пока пусто",
+      const box = emptyBox("Пока пусто",
         "На «" + S.feedEvent.title + "» ещё никто не ищет команду. Сними привязку – и увидишь всех, кто в поиске, или позови однокурсников на это мероприятие.",
         "Искать без мероприятия", () => setEvent(null));
+      box.append(...[inviteButton()].filter(Boolean));
+      return box;
     }
     if (S.me.search_mode !== "all") {
       return emptyBox("Пусто",
         "По этому фильтру анкет пока нет. Покажи всех – подбор всё равно отсортирует людей по совместимости.",
         "Показать всех", () => setMode("all"));
     }
-    return emptyBox("Пока всё",
+    const box = emptyBox("Пока всё",
       S.feedSkipped
         ? "Подходящие анкеты закончились. Ты пропустил(а) " + S.feedSkipped + " – можно пройтись по ним ещё раз. Лайкнутых не покажем: если ответят взаимностью, придёт мэтч."
-        : "Подходящие анкеты закончились. Новые люди появятся – покажем первыми. А пока позови однокурсников.",
+        : "Подходящие анкеты закончились. Новые люди появятся – покажем первыми." + (inviteLink() ? " А пока позови однокурсников." : ""),
       S.feedSkipped ? "Пройтись ещё раз" : null,
       async () => {
         try { await api("POST", "/api/feed/reset-skips"); S.feed = []; S.feedLoaded = false; renderMain("feed"); }
         catch (e) { toast(e.message); }
       });
+    box.append(...[inviteButton()].filter(Boolean));
+    return box;
   }
 
   // Сообщение с лайком: быстрые ответы уходят сразу, свой текст – по кнопке.
@@ -1712,7 +1824,16 @@
       const t = TIPS[step];
       const item = DEMO[idx % DEMO.length];
       let typed = false;
-      const built = personCard(item, { demo: true, onLetter: () => {
+      let card = null;
+      // Жест или кнопка «Мимо/Лайк» – одно и то же (свайп доступен не всем).
+      const decide = (dir) => {
+        const ok = (step === 0 && dir === "right") || (step === 1 && dir === "left");
+        if (step === 2) { card.style.transform = ""; built.stamps.forEach((s) => { s.style.opacity = ""; }); draw(true); return; }
+        flyOut(card, built.stamps, dir);
+        P.haptic(ok ? "medium" : "warning");
+        setTimeout(() => { idx += 1; if (ok) step += 1; draw(!ok); }, 300);
+      };
+      const built = personCard(item, { demo: true, onLike: () => decide("right"), onSkip: () => decide("left"), onLetter: () => {
         if (step !== 2 || typed) return;
         typed = true;
         const ph = built.card.querySelector(".ph");
@@ -1729,17 +1850,11 @@
           }
         }, 45);
       } });
-      const card = built.card;
+      card = built.card;
       if (step === 0) card.classList.add("nudgeR");
       if (step === 1) card.classList.add("nudgeL");
       if (step === 2) card.querySelector(".composer").classList.add("ring");
-      attachSwipe(card, built.stamps[0], built.stamps[1], (dir) => {
-        const ok = (step === 0 && dir === "right") || (step === 1 && dir === "left");
-        if (step === 2) { card.style.transform = ""; built.stamps.forEach((s) => { s.style.opacity = ""; }); draw(true); return; }
-        flyOut(card, built.stamps, dir);
-        P.haptic(ok ? "medium" : "warning");
-        setTimeout(() => { idx += 1; if (ok) step += 1; draw(!ok); }, 300);
-      });
+      attachSwipe(card, built.stamps[0], built.stamps[1], decide);
       stage.replaceChildren(card);
       tip.replaceChildren(
         el("span", { class: "ic" }, icon(t.ic, 22, t.ic === "heart" ? { fill: "currentColor" } : { width: 2.4 })),
@@ -1777,8 +1892,13 @@
   const seekersText = (ev) => (ev.seekers ? "ищут команду: " + ev.seekers : "пока никто не ищет – будь первым");
   const plural = (n, forms) => forms[(n % 10 === 1 && n % 100 !== 11) ? 0 : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) ? 1 : 2];
 
-  // «Закрывается через 3 дня» – главное, что нужно знать о мероприятии, на чипе над названием.
+  // Регистрация уже закрыта, а само мероприятие ещё не прошло (такие сервер ещё показывает).
+  const regClosed = (ev) => !!ev.deadline_on && new Date(ev.deadline_on + "T23:59:59") < Date.now();
+  const startsLater = (ev) => !!ev.starts_on && new Date(ev.starts_on + "T00:00:00") > Date.now();
+
+  // Срок заявок – строкой над названием в карусели и в карточке события.
   function closesText(ev) {
+    if (regClosed(ev)) return "Регистрация закрыта" + (startsLater(ev) ? ", старт " + humanDate(ev.starts_on) : "");
     if (ev.deadline_on) {
       const end = new Date(ev.deadline_on + "T23:59:59");
       const days = Math.floor((end - Date.now()) / 864e5);
@@ -1793,13 +1913,15 @@
     return "Даты уточняются";
   }
   function tileDate(ev) {
+    if (regClosed(ev)) return "регистрация закрыта";
     if (ev.deadline_on) return "до " + humanDate(ev.deadline_on);
     if (ev.starts_on) return "старт " + humanDate(ev.starts_on);
     return "даты уточняются";
   }
 
+  // Сначала открытые – по дедлайну; с закрытой регистрацией – в конце, по дате старта.
   function sortEvents(list) {
-    const key = (ev) => ev.deadline_on || ev.starts_on || "9999";
+    const key = (ev) => regClosed(ev) ? "1" + (ev.starts_on || "9999") : "0" + (ev.deadline_on || ev.starts_on || "9999");
     return list.slice().sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
   }
 
@@ -1829,7 +1951,7 @@
         el("div", { class: "chips" }, [closesText(ev)].concat(eventFacts(ev, true).slice(1)).map((t) => el("span", { class: "soft chip", text: t }))),
         ev.about ? el("p", { style: "white-space:pre-line;overflow-wrap:anywhere", text: ev.about }) : null,
         el("p", { style: "font-weight:600;color:var(--link)", text: cap(seekersText(ev)) }),
-        targetButton(ev, "cta"),
+        regClosed(ev) && (S.me.event_id || null) !== ev.id ? null : targetButton(ev, "cta"),
         ev.url ? el("button", { class: "cta soft", onclick: () => P.openLink(ev.url) }, "Сайт мероприятия", icon("external", 18)) : null,
       );
     }, { label: ev.title });
@@ -1860,7 +1982,8 @@
 
     const draw = () => {
       const list = all.filter(fits);
-      const soon = list.slice(0, 5);
+      const open = list.filter((ev) => !regClosed(ev));
+      const soon = (open.length ? open : list).slice(0, 5);
       const fbar = el("div", { class: "chips", role: "group", "aria-label": "Фильтр событий" }, filters.map(([id, label]) =>
         el("button", { class: "soft pill", type: "button", "aria-pressed": String(f === id), text: label,
           onclick: () => { if (f !== id) { f = id; P.haptic("select"); draw(); } } })));
@@ -1895,6 +2018,7 @@
           el("div", { class: "ev-actions" },
             active
               ? el("button", { class: "soft pill", type: "button", onclick: () => renderMain("feed") }, icon("check", 16, { width: 2.4 }), "Ищешь здесь")
+              : regClosed(ev) ? null
               : el("button", { class: "solid pill go", type: "button", onclick: () => setEvent(ev.id) }, "Искать команду здесь"),
             ev.url ? el("button", { class: "soft ib", type: "button", "aria-label": "Сайт мероприятия: " + ev.title,
               onclick: () => P.openLink(ev.url) }, icon("external", 18, { width: 2 })) : null),
@@ -1947,12 +2071,17 @@
       S.matches = r.items;
     } catch (e) { slot.replaceChildren(el("div", { class: "panel pad" }, el("p", { text: e.message }))); return; }
     const incoming = (S.me.stats || {}).incoming_likes || 0;
+    // Постеры – только то, что ещё не видели: новые мэтчи и «Лайкнули тебя». Все мэтчи – списком ниже.
+    const seen = seenMatches() || new Set();
+    const fresh = S.matches.filter((m) => !seen.has(m.profile.id));
+    markMatchesSeen(S.matches.map((m) => m.profile.id));
+    document.querySelectorAll(".tabbar .badge, .tabbar .sr").forEach((n) => n.remove());
     const posters = el("div", { class: "posters" });
     if (incoming) {
       posters.append(el("button", { class: "poster likes", onclick: () => renderMain("feed") },
         icon("heart", 26, { fill: "currentColor" }), el("b", { text: "Лайкнули тебя: " + incoming })));
     }
-    S.matches.slice(0, 10).forEach((m) => {
+    fresh.slice(0, 10).forEach((m) => {
       const p = m.profile;
       const b = el("button", { class: "poster", "aria-label": p.name, onclick: () => openMatch(m) },
         p.photo_url ? el("img", { src: p.photo_url, alt: "", loading: "lazy" }) : el("span", { class: "letter", text: initial(p.name) }),
@@ -1982,16 +2111,17 @@
             el("strong", { text: p.name }),
             el("span", { class: "msg", style: "display:block", text: m.their_message ? p.name + ": «" + m.their_message + "»"
               : m.my_message ? "Ты: «" + m.my_message + "»" : "Мэтч без письма – напиши первым" }),
-            el("span", { class: "ok", style: "display:block", text: c ? "Контакт открыт" + (platformName(p.platform) ? " · " + platformName(p.platform) : "") : "Контакт не указан" }))),
+            el("span", { class: "ok", style: "display:block", text: c ? (platformName(p.platform) ? "Контакт в " + platformName(p.platform) : "Контакт открыт") : "Контакт не указан" }))),
         nick && P.name === "tg"
           ? el("button", { class: "navy ib", "aria-label": "Написать " + p.name, onclick: () => P.openMessengerLink("https://t.me/" + nick[1]) }, icon("chat", 20))
           : c ? el("button", { class: "soft ib", "aria-label": "Скопировать контакт " + p.name, onclick: () => copy(c) }, icon("copy", 18)) : null,
       );
     }));
     const me = S.me.profile;
+    const hasNew = posters.children.length > 0;
     fill(slot,
-      el("p", { class: "lbl", text: incoming ? "Новые и мэтчи" : "Недавние" }), posters,
-      el("p", { class: "lbl", text: "Все мэтчи · " + S.matches.length }), rows,
+      hasNew ? el("p", { class: "lbl", text: "Новое" }) : null, hasNew ? posters : null,
+      el("p", { class: "lbl", text: "Все мэтчи: " + S.matches.length }), rows,
       me.is_active ? el("div", { class: "panel pad row" },
         el("div", { class: "grow" },
           el("b", { style: "display:block", text: "Команда собрана?" }),
@@ -2101,17 +2231,26 @@
         linkRow("Политика обработки данных", legal.privacy_url, "Политика обработки данных"),
         linkRow("Закон № 152-ФЗ «О персональных данных»", legal.law_url)),
       el("div", { class: "panel", style: "margin-top:8px" },
-        el("button", { class: "prow", type: "button", onclick: openReport }, icon("flag", 18, { color: "var(--mut)" }), el("span", { class: "k", text: "Пожаловаться / ошибка" })),
+        el("button", { class: "prow", type: "button", onclick: () => openReport() }, icon("flag", 18, { color: "var(--mut)" }), el("span", { class: "k", text: "Пожаловаться / ошибка" })),
         el("button", { class: "prow", type: "button", style: "color:var(--danger)", onclick: deleteAll }, icon("trash", 18), el("span", { class: "k", text: "Удалить мои данные" }))),
     );
   }
 
-  function openReport() {
+  // Жалоба: на конкретную анкету (из полной анкеты человека) или общая – из «Моей анкеты».
+  function openReport(person) {
+    const about = person ? "Анкета «" + person.name + "», номер " + person.id : "";
     openSheet((close) => el("div", { class: "stack" },
-      sheetHead("Пожаловаться", "Неприемлемая анкета, спам или ошибка? Напиши нам – укажи имя из анкеты и что случилось. Разберёмся и при необходимости скроем анкету.", close),
+      sheetHead(person ? "Пожаловаться на анкету" : "Пожаловаться",
+        person
+          ? "Напиши нам, что не так: спам, оскорбления, чужие фото. Вставь в письмо номер анкеты – разберёмся и при необходимости скроем её."
+          : "Неприемлемая анкета, спам или ошибка? Напиши нам – укажи имя из анкеты и что случилось. Разберёмся и при необходимости скроем анкету.", close),
+      person ? el("div", { class: "panel pad row" },
+        el("p", { class: "grow", style: "overflow-wrap:anywhere", text: about }),
+        el("button", { class: "soft ib", "aria-label": "Скопировать номер анкеты", onclick: () => copy(about) }, icon("copy", 18))) : null,
       el("div", { class: "panel pad row" },
-        el("p", { class: "grow", style: "font-weight:700;overflow-wrap:anywhere", text: S.me.report_email }),
+        el("p", { class: "grow", style: "font-weight:600;overflow-wrap:anywhere", text: S.me.report_email }),
         el("button", { class: "soft ib", "aria-label": "Скопировать адрес", onclick: () => copy(S.me.report_email) }, icon("copy", 18))),
+      person ? el("p", { class: "sub", text: "Чтобы этот человек больше не попадался в ленте, нажми «Мимо»." }) : null,
     ), { label: "Пожаловаться" });
   }
 

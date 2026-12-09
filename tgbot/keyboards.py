@@ -245,7 +245,7 @@ def link_replace_kb(code: str) -> InlineKeyboardMarkup:
 def link_code_kb(code: str) -> InlineKeyboardMarkup:
     rows = []
     if settings.max_bot_username:
-        rows.append([_url("Открыть Тиммейт в MAX", f"https://max.ru/{settings.max_bot_username}?start=link-{code}")])
+        rows.append([_url("Открыть Mate в MAX", f"https://max.ru/{settings.max_bot_username}?start=link-{code}")])
     rows.append([_btn("← Назад к анкете", MENU_PROFILE)])
     return _kb(*rows)
 

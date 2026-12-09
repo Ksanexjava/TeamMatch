@@ -35,7 +35,7 @@ async def call(method: str, payload: dict | None = None, timeout: float = 15):
     return data.get("result")
 
 
-def open_app_markup(text: str = "Открыть Тиммейт", start_param: str = "") -> dict | None:
+def open_app_markup(text: str = "Открыть Mate", start_param: str = "") -> dict | None:
     if not settings.telegram_webapp_url or not settings.telegram_webapp_button:
         return None
     url = settings.telegram_webapp_url + "/"
