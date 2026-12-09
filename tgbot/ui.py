@@ -30,7 +30,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, Telegram
 
 log = logging.getLogger(__name__)
 
-STALE_TEXT = "Это меню устарело — пользуйся последним сообщением 👇"
+STALE_TEXT = "Это меню устарело – пользуйся последним сообщением 👇"
 DESTINY = "ui"  # отдельное пространство в хранилище, не трогается state.clear()
 
 

@@ -40,7 +40,7 @@ def build_storage() -> BaseStorage:
 
         log.info("Состояния анкет хранятся в Redis")
         return RedisStorage.from_url(settings.redis_url)
-    log.info("REDIS_URL не задан — состояния анкет хранятся в памяти")
+    log.info("REDIS_URL не задан – состояния анкет хранятся в памяти")
     return MemoryStorage()
 
 

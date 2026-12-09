@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="color-scheme" content="light dark">
-  <title>Тиммейт — мероприятия</title>
+  <title>Mate-бот – мероприятия</title>
   <link rel="icon" href="/static/mark.png">
   <link rel="stylesheet" href="/static/fonts/fonts.css?v=8">
   <link rel="stylesheet" href="/static/app.css?v=8">
@@ -24,14 +24,16 @@
       text-transform: uppercase; letter-spacing: -.5px; line-height: 1.05; }
     .badge-off { background: var(--wash); border-radius: 7px; padding: 2px 8px; font-size: 13px; color: var(--mute); }
     .badge-on { background: var(--blue-wash); border-radius: 7px; padding: 2px 8px; font-size: 13px; }
+    .ecover { width: 100%; max-width: 320px; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: var(--wash); display: grid; place-items: center; color: var(--mute); font-size: 13px; text-align: center; padding: 0 12px; }
+    .ecover img { width: 100%; height: 100%; object-fit: cover; display: block; }
     form.card { border: 1px solid var(--line); border-radius: var(--r-block); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
     @media (max-width: 560px) { .two { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
 <div class="wrap">
-  <h1 class="brand" style="font-size:28px;margin-bottom:4px">Тиммейт.</h1>
-  <p class="sub" style="margin-bottom:18px">Мероприятия — то, что видят люди в ленте и в боте</p>
+  <h1 class="brand" style="font-size:28px;margin-bottom:4px">Mate-бот.</h1>
+  <p class="sub" style="margin-bottom:18px">Мероприятия – то, что видят люди в ленте и в боте. Обложка – картинка 16:9: загрузите файлом или возьмите со страницы мероприятия</p>
 
   <section id="gate" class="field">
     <label class="k" for="token">Токен редактора</label>
@@ -89,7 +91,8 @@
 
   function api(method, path, body) {
     var init = { method: method, headers: { "X-Admin-Token": token } };
-    if (body !== undefined) { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(body); }
+    if (body instanceof FormData) init.body = body;
+    else if (body !== undefined) { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(body); }
     return fetch(path, init).then(function (r) {
       return r.json().catch(function () { return null; }).then(function (data) {
         if (!r.ok) throw new Error((data && data.detail) || ("Ошибка " + r.status));
@@ -171,9 +174,59 @@
     };
     acts.appendChild(edit); acts.appendChild(toggle); acts.appendChild(del);
 
-    box.appendChild(when); box.appendChild(title);
+    // Обложка: картинка 16:9 – в мини-приложении она стоит в карусели и на плитке.
+    var cover = document.createElement("div");
+    cover.className = "ecover";
+    if (ev.cover_url) {
+      var img = document.createElement("img");
+      img.src = ev.cover_url; img.alt = "Обложка";
+      cover.appendChild(img);
+    } else {
+      cover.textContent = "Без обложки – в приложении будет цветная плитка";
+    }
+    var cmsg = document.createElement("p");
+    cmsg.className = "sub";
+    var coverActs = document.createElement("div");
+    coverActs.className = "arow";
+    var busy = function (on, text) { cmsg.textContent = text || ""; [].forEach.call(coverActs.children, function (b) { b.disabled = on; }); };
+    var upload = document.createElement("button");
+    upload.className = "btn white sm"; upload.type = "button";
+    upload.textContent = ev.cover_url ? "Заменить обложку" : "Загрузить обложку";
+    upload.onclick = function () {
+      var input = document.createElement("input");
+      input.type = "file"; input.accept = "image/jpeg,image/png,image/webp";
+      input.onchange = function () {
+        if (!input.files || !input.files[0]) return;
+        var fd = new FormData(); fd.append("file", input.files[0]);
+        busy(true, "Загружаем…");
+        api("POST", "/api/admin/events/" + ev.id + "/cover", fd).then(load).catch(function (e) { busy(false, e.message); });
+      };
+      input.click();
+    };
+    coverActs.appendChild(upload);
+    if (ev.url) {
+      var site = document.createElement("button");
+      site.className = "btn white sm"; site.type = "button"; site.textContent = "Взять с сайта";
+      site.title = "Картинка-превью со страницы мероприятия (og:image)";
+      site.onclick = function () {
+        busy(true, "Ищем картинку на странице мероприятия…");
+        api("POST", "/api/admin/events/" + ev.id + "/cover/from-site").then(load).catch(function (e) { busy(false, e.message); });
+      };
+      coverActs.appendChild(site);
+    }
+    if (ev.cover_url) {
+      var drop = document.createElement("button");
+      drop.className = "btn white sm"; drop.type = "button"; drop.textContent = "Убрать обложку";
+      drop.onclick = function () {
+        busy(true);
+        api("DELETE", "/api/admin/events/" + ev.id + "/cover").then(load).catch(function (e) { busy(false, e.message); });
+      };
+      coverActs.appendChild(drop);
+    }
+
+    box.appendChild(cover); box.appendChild(when); box.appendChild(title);
     if (meta.textContent) box.appendChild(meta);
-    box.appendChild(state); box.appendChild(acts);
+    box.appendChild(state); box.appendChild(coverActs); box.appendChild(cmsg); box.appendChild(acts);
     return box;
   }
 
@@ -184,7 +237,7 @@
       if (!r.items.length) {
         var p = document.createElement("p");
         p.className = "sub";
-        p.textContent = "Пока ни одного мероприятия. Добавь первое — оно сразу появится в мини-приложении.";
+        p.textContent = "Пока ни одного мероприятия. Добавь первое – оно сразу появится в мини-приложении.";
         list.appendChild(p);
         return;
       }

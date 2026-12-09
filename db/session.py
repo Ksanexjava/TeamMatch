@@ -5,7 +5,7 @@ import logging
 from datetime import date
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from config import settings
@@ -28,9 +28,37 @@ async def init_db(seed: bool = True) -> None:
     """
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    async with engine.begin() as conn:
+        await conn.run_sync(_add_new_columns)
     if seed:
         await seed_test_profiles()
     await seed_events()
+
+# Колонки, появившиеся после первого запуска. create_all не трогает существующие таблицы,
+# поэтому на боевой базе их добавляем сами. Только строковые, с пустой строкой по умолчанию.
+NEW_COLUMNS = {
+    "profiles": ("website",),
+    "events": ("cover",),
+}
+
+
+def _add_new_columns(conn) -> None:
+    for table_name, columns in NEW_COLUMNS.items():
+        table = Base.metadata.tables[table_name]
+        existing = {col["name"] for col in inspect(conn).get_columns(table_name)}
+        for name in columns:
+            if name in existing:
+                continue
+            ddl = table.c[name].type.compile(dialect=conn.dialect)
+            try:
+                with conn.begin_nested():
+                    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {name} {ddl} NOT NULL DEFAULT ''"))
+                log.info("Добавлена колонка %s.%s", table_name, name)
+            except Exception:
+                # Бот и мини-приложение стартуют одновременно: колонку мог добавить соседний процесс.
+                if name not in {col["name"] for col in inspect(conn).get_columns(table_name)}:
+                    raise
+
 
 async def seed_test_profiles() -> None:
     """Загружает data/test_profiles.json, если тестовых анкет в базе ещё нет.

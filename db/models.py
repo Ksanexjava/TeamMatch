@@ -24,6 +24,7 @@ class Profile(Base):
     interests: Mapped[list] = mapped_column(JSON, default=list)
     about: Mapped[str] = mapped_column(Text, default="")
     github: Mapped[str] = mapped_column(String(200), default="")
+    website: Mapped[str] = mapped_column(String(200), default="")
     
     username: Mapped[str] = mapped_column(String(100), default="")
     photo: Mapped[str] = mapped_column(String(500), default="")
@@ -52,6 +53,7 @@ class Profile(Base):
             "interests": list(self.interests or []),
             "about": self.about,
             "github": self.github,
+            "website": self.website or "",
             "photo": self.photo,
             "is_test": self.is_test,
             "is_active": self.is_active,
@@ -154,6 +156,7 @@ class Event(Base):
     starts_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     deadline_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     about: Mapped[str] = mapped_column(Text, default="")
+    cover: Mapped[str] = mapped_column(String(300), default="")      # web:<файл> в MEDIA_DIR
     is_published: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -169,6 +172,7 @@ class Event(Base):
             "starts_on": self.starts_on.isoformat() if self.starts_on else None,
             "deadline_on": self.deadline_on.isoformat() if self.deadline_on else None,
             "about": self.about,
+            "cover_url": f"/media/{self.cover[4:]}" if (self.cover or "").startswith("web:") else "",
             "seekers": seekers,
         }
 

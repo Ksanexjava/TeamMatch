@@ -106,7 +106,7 @@ async def redeem_link_code(raw_code: str, account_id: str, replace: bool = False
         if expires is not None and expires.tzinfo is None:  # SQLite отдаёт время без зоны
             expires = expires.replace(tzinfo=timezone.utc)
         if row is None or expires < now:
-            raise LinkError("bad_code", "Код не подошёл или устарел. Получи новый — он действует 10 минут")
+            raise LinkError("bad_code", "Код не подошёл или устарел. Получи новый – он действует 10 минут")
         target = row.profile_id
 
     if await resolve_id(account_id) == target:
@@ -201,7 +201,7 @@ async def save_profile(user_id: str | int, data: dict) -> dict:
     """
     allowed = {
         "name", "university", "degree", "course", "direction", "city", "role", "looking_for",
-        "interests", "about", "github", "username", "photo",
+        "interests", "about", "github", "website", "username", "photo",
     }
     clean = {k: v for k, v in data.items() if k in allowed}
     pid = await resolve_id(user_id)
@@ -223,6 +223,16 @@ async def record_consent(user_id: str | int) -> None:
     async with Session() as session:
         session.add(Consent(profile_id=pid, account_id=str(user_id), version=settings.consent_version))
         await session.commit()
+
+async def consent_is_current(user_id: str | int) -> bool:
+    """Подтверждал ли человек действующую редакцию согласия (последняя запись в журнале)."""
+    pid = await resolve_id(user_id)
+    async with Session() as session:
+        version = await session.scalar(
+            select(Consent.version).where(Consent.profile_id == pid).order_by(Consent.id.desc()).limit(1)
+        )
+    return version == settings.consent_version
+
 
 async def set_active(user_id: str | int, is_active: bool) -> None:
     """Скрыть/показать анкету в ленте других пользователей."""
@@ -495,6 +505,25 @@ async def update_event(event_id: int, data: dict) -> dict | None:
         _apply_event_fields(ev, data)
         await session.commit()
         return {**ev.to_dict(), "is_published": ev.is_published}
+
+
+async def set_event_cover(event_id: int, cover: str) -> tuple[dict, str] | None:
+    """Ставит обложку (web:<файл> или пусто). Возвращает (мероприятие, прежняя обложка)."""
+    async with Session() as session:
+        ev = await session.get(Event, int(event_id))
+        if not ev:
+            return None
+        old = ev.cover or ""
+        ev.cover = cover
+        await session.commit()
+        return {**ev.to_dict(), "is_published": ev.is_published}, old
+
+
+async def get_event_any(event_id: int) -> dict | None:
+    """Мероприятие для редактора — в том числе снятое с публикации."""
+    async with Session() as session:
+        ev = await session.get(Event, int(event_id))
+        return {**ev.to_dict(), "cover": ev.cover or "", "is_published": ev.is_published} if ev else None
 
 
 async def delete_event(event_id: int) -> bool:

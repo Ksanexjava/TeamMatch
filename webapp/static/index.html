@@ -9,11 +9,11 @@
   <title>Mate</title>
   <link rel="icon" href="/static/mark.png">
   <link rel="preload" href="/static/fonts/roboto-condensed-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/static/fonts/fonts.css?v=9">
-  <link rel="stylesheet" href="/static/miniapp.css?v=9">
+  <link rel="stylesheet" href="/static/fonts/fonts.css?v=10">
+  <link rel="stylesheet" href="/static/miniapp.css?v=10">
   <script>
     // Площадка определяется по фрагменту URL, который добавляет мессенджер:
-    // Telegram — #tgWebAppData=…, MAX — #WebAppData=…
+    // Telegram – #tgWebAppData=…, MAX – #WebAppData=…
     //
     // SDK подключается асинхронно и НЕ через document.write. Раньше скрипт
     // вставлялся блокирующим: если telegram.org у человека недоступен (а в
@@ -41,7 +41,7 @@
       el.onload = done;
       el.onerror = done;
       document.head.appendChild(el);
-      // Если площадка не ответила за три секунды — работаем без неё.
+      // Если площадка не ответила за три секунды – работаем без неё.
       setTimeout(done, 3000);
     })();
   </script>
@@ -52,6 +52,6 @@
   </div>
   <div id="sheet-root"></div>
   <div id="toast" role="status"></div>
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/app.js?v=10"></script>
 </body>
 </html>

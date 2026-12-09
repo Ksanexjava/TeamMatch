@@ -18,6 +18,7 @@ from bot import keyboards as max_kb
 from bot import media as max_media
 from bot.keyboards import DEGREES, MED_DEGREES, ROLES
 from config import settings
+from core import cities
 from core.interactions import incoming_likes, is_match, matches_for
 from core.interests import LOOKING_FOR_OPTIONS, normalize_interests
 from core.moderation import has_ads, is_clean, is_valid_contact, normalize_github
@@ -222,6 +223,11 @@ async def advance(bot: Bot, chat_id: int, state: FSMContext, done: str) -> None:
         await send_profile(bot, chat_id, data["edit_user_id"])
         return
     nxt = NEXT[done]
+    if nxt == "username" and data.get("tg_username"):
+        # Контакт – ник аккаунта, с которого человек пишет: спрашивать не нужно.
+        await state.update_data(username="@" + data["tg_username"])
+        data = await state.get_data()
+        nxt = "confirm"
     if nxt == "confirm":
         await state.set_state(Form.confirm)
         card = texts.profile_card(data, show_contact=True)
@@ -254,6 +260,13 @@ async def take_text(message: Message, field: str) -> str | None:
             await message.answer(texts.BAD_CONTACT)
             return None
         return value
+    if field == "city":
+        city = cities.canonical(value)
+        if city is None:
+            options = cities.suggest(value)
+            await message.answer(texts.UNKNOWN_CITY_HINT.format(options=", ".join(options)) if options else texts.UNKNOWN_CITY)
+            return None
+        return city
     if has_ads(value):
         await message.answer(texts.NO_LINKS)
         return None
@@ -390,7 +403,7 @@ async def step_save(cb: CallbackQuery, state: FSMContext) -> None:
         duplicate = await repo.find_duplicate(me, data.get("username", ""))
         if duplicate:
             await drop_buttons(cb)
-            await cb.bot.send_message(cb.from_user.id, texts.DUPLICATE_FOUND.format(contact=duplicate.get("username") or "—"),
+            await cb.bot.send_message(cb.from_user.id, texts.DUPLICATE_FOUND.format(contact=duplicate.get("username") or "–"),
                                       reply_markup=kb.duplicate_kb())
             return
     await save_new(cb, state)
@@ -588,7 +601,7 @@ async def register_like(account_id: str, target_id: str, message: str = "") -> t
             )
         else:
             await notify.send_to_profile(
-                target_id, "Кто-то оценил твою анкету 👀 Загляни в «Искать сокомандников» — вдруг взаимно!",
+                target_id, "Кто-то оценил твою анкету 👀 Загляни в «Искать сокомандников» – вдруг взаимно!",
                 max_attachments=max_kb.liked_nudge_kb(), tg_text=texts.LIKED_NUDGE,
             )
     return matched, partner
@@ -691,7 +704,7 @@ async def on_matches(cb: CallbackQuery) -> None:
     for pid in partner_ids:
         p = await repo.get_profile(pid)
         if p:
-            lines.append(f"• {p['name']} ({p.get('role') or '—'}) — {p.get('username') or '—'}")
+            lines.append(f"• {p['name']} ({p.get('role') or '–'}) – {p.get('username') or '–'}")
             url = await write_url(p)
             if url:
                 write.append((p["name"], url))

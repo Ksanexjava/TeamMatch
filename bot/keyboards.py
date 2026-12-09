@@ -117,7 +117,7 @@ def link_code_kb(code: str) -> list:
 def duplicate_kb() -> list:
     kb = InlineKeyboardBuilder()
     kb.row(CallbackButton(text="🔗 Ввести код из Telegram", payload=LINK_START))
-    kb.row(CallbackButton(text="Это не я — сохранить анкету", payload=CONFIRM_SAVE_FORCE))
+    kb.row(CallbackButton(text="Это не я – сохранить анкету", payload=CONFIRM_SAVE_FORCE))
     return _markup(kb)
 
 

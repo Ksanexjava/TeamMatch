@@ -21,7 +21,7 @@ def build_dispatcher() -> Dispatcher:
         log.info("Состояния анкет хранятся в Redis")
     else:
         dp = Dispatcher(storage=MemoryContext)
-        log.info("REDIS_URL не задан — состояния анкет хранятся в памяти")
+        log.info("REDIS_URL не задан – состояния анкет хранятся в памяти")
     dp.include_routers(*routers)
     return dp
 

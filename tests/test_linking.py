@@ -20,9 +20,10 @@ PROFILE = {
     "consent": True,
 }
 
-TG = {"Authorization": "dev tg:5001", "X-Platform": "web"}
-MAX = {"Authorization": "dev max:7001", "X-Platform": "web"}
-MAX2 = {"Authorization": "dev max:7002", "X-Platform": "web"}
+# Аккаунты без @username: контакт человек вписывает сам (с ником контакт берётся из мессенджера).
+TG = {"Authorization": "dev tg:5001:", "X-Platform": "web"}
+MAX = {"Authorization": "dev max:7001:", "X-Platform": "web"}
+MAX2 = {"Authorization": "dev max:7002:", "X-Platform": "web"}
 
 
 @pytest.fixture(scope="module")
@@ -94,8 +95,8 @@ def test_second_messenger_joins_the_same_profile(client):
 
 
 def test_linking_when_both_profiles_exist_requires_replace(client):
-    a = {"Authorization": "dev tg:6001", "X-Platform": "web"}
-    b = {"Authorization": "dev max:8001", "X-Platform": "web"}
+    a = {"Authorization": "dev tg:6001:", "X-Platform": "web"}
+    b = {"Authorization": "dev max:8001:", "X-Platform": "web"}
     client.put("/api/profile", json={**PROFILE, "username": "@first_one"}, headers=a)
     client.put("/api/profile", json={**PROFILE, "username": "@second_one"}, headers=b)
     code = client.post("/api/link/code", headers=a).json()["code"]
@@ -106,8 +107,8 @@ def test_linking_when_both_profiles_exist_requires_replace(client):
 
 
 def test_force_new_profile_when_not_the_same_person(client):
-    a = {"Authorization": "dev tg:6101", "X-Platform": "web"}
-    b = {"Authorization": "dev max:8101", "X-Platform": "web"}
+    a = {"Authorization": "dev tg:6101:", "X-Platform": "web"}
+    b = {"Authorization": "dev max:8101:", "X-Platform": "web"}
     client.put("/api/profile", json={**PROFILE, "username": "+7 900 000-00-01"}, headers=a)
     r = client.put("/api/profile", json={**PROFILE, "username": "89000000001"}, headers=b)
     assert r.status_code == 409
